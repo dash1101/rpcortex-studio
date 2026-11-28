@@ -1,0 +1,15 @@
+fn main() {
+    // The page may call these commands and nothing else: listing them here makes
+    // Tauri refuse any command a capability (capabilities/default.json) does not grant.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "serial_list",
+            "serial_open",
+            "serial_write",
+            "serial_signals",
+            "serial_close",
+            "save_file",
+        ]),
+    ))
+    .expect("tauri build step");
+}

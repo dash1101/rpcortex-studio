@@ -1,5 +1,7 @@
-// The terminal: xterm.js from a pinned CDN copy with integrity hashes, and a
-// plain one that needs nothing if that cannot load (offline, or blocked).
+// The terminal: xterm.js from the copy beside the page (vendor/xterm, the same
+// files as the pinned CDN copy, checked against the same integrity hashes),
+// then the CDN, and a plain terminal that needs nothing if neither loads. The
+// desktop app's content policy allows only the local copy.
 
 const CDN = "https://cdn.jsdelivr.net/npm/";
 const XTERM = {
@@ -34,10 +36,17 @@ function theme() {
   };
 }
 
+// vendor/xterm/<file> first, the CDN second: one is the other's copy, checked
+// against the same hash, so whichever arrives is the same bytes.
+async function loadEither(tag, [url, integrity]) {
+  const local = new URL("../vendor/xterm/" + url.split("/").pop(), import.meta.url).href;
+  try { await load(tag, local, integrity); } catch (e) { await load(tag, url, integrity); }
+}
+
 async function xterm(container, onKeys) {
-  await Promise.all([load("script", ...XTERM.js), load("link", ...XTERM.css)]);
+  await Promise.all([loadEither("script", XTERM.js), loadEither("link", XTERM.css)]);
   let fit = null;
-  try { await load("script", ...XTERM.fit); } catch (e) { /* fixed size then */ }
+  try { await loadEither("script", XTERM.fit); } catch (e) { /* fixed size then */ }
   const T = globalThis.Terminal;
   if (!T) throw new Error("xterm.js did not define Terminal");
   const term = new T({

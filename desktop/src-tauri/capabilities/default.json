@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The one window's commands: serial ports and saving a file. Nothing else.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-serial-list",
+    "allow-serial-open",
+    "allow-serial-write",
+    "allow-serial-signals",
+    "allow-serial-close",
+    "allow-save-file"
+  ]
+}

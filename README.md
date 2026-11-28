@@ -7,8 +7,11 @@ so it is a real connection and not a wrapper that types commands: files move
 both ways with a SHA-256 check, commands come back with their exit status, and a
 board with no network of its own can borrow this computer's connection.
 
-Two ways to use it on a computer, and an app for Android ([below](#on-android)):
+Three ways to use it on a computer, and an app for Android ([below](#on-android)):
 
+- **RPC Studio for the desktop** ([below](#the-desktop-app)), a window with the
+  device, its files, packages, firmware and a terminal, in Orbit's themes. The same
+  page runs in a browser at [rpc.novalabs.app/tool.html](https://rpc.novalabs.app/tool.html).
 - **`rpcortex-studio`** with nothing after it opens the full-screen app (`rpc
   tui`): the device, its files, packages, firmware, logs and tasks, and a
   terminal.
@@ -41,6 +44,51 @@ from a checkout:
 pip install pyserial
 python3 rpc.py info          # or: python3 -m rpctool info
 ```
+
+## The desktop app
+
+`web/` is the device tool as a page: Connect, Terminal, Files, Run, Packages,
+Firmware and Device, over the same link protocol (`web/js/link.js`). In Chrome or
+Edge it uses Web Serial; the RPCortex site serves a copy
+(`tools/sync-vela-tool.sh` in the site's repository copies it from here).
+
+`desktop/` puts that page in a window of its own, with Tauri (Rust and the system's
+own web view, so the program is a few megabytes). The web views have no Web Serial,
+so the app gives the page the computer's serial ports through
+`web/js/tauriserial.js`, in Web Serial's shape: the page above it is the same file
+in both places. Each release has an installer per system:
+`rpc-studio-desktop-linux-x64.deb` and `.AppImage`,
+`rpc-studio-desktop-windows-x64-setup.exe` and `rpc-studio-desktop-macos-arm64.dmg`.
+They are not signed with a platform certificate yet, so Windows and macOS ask once
+before the first run. On Linux the account needs to be in the `dialout` group (or
+`uucp`, by distribution) to open a serial port, as with any serial program.
+
+What the page is allowed is kept small. It can call six commands: list ports, open
+one, write, set DTR and RTS, close, and save a file through the system's Save
+dialog. A port can be opened only by a path the system lists as a serial port. The
+page's content security policy lets it load only its own files and reach only the
+RPCortex release files (`raw.githubusercontent.com`); xterm.js ships inside it
+(`web/vendor/xterm`, the same files as the pinned CDN copy, checked against the same
+hashes). Nothing is stored but the theme.
+
+Building it needs Rust, Node (for the Tauri CLI) and, on Linux, the WebKitGTK 4.1
+development package:
+
+```
+cd desktop/src-tauri
+cargo test                                   # the serial code, over a pseudo-terminal
+npx @tauri-apps/cli@2.12.6 dev               # run it
+npx @tauri-apps/cli@2.12.6 build             # an installer for this system
+```
+
+With a board attached, `RPC_TEST_PORT=<its port> cargo test -- --ignored` checks
+it is listed and answers, and `RPC_TEST_PORT=<its port> cargo run --example e2e`
+(under `xvfb-run` without a display) runs the real app against it: the page
+`web/test/desktop/e2e.html` enters link mode, sends and fetches 64 KB, loads the
+terminal, and checks the content policy and the port check refuse what they should.
+
+Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
+`python3 tools/theme_css.py` writes `web/css/themes.css`.
 
 ## On Android
 
@@ -336,6 +384,9 @@ and plugging back in, cancelling, the terminal and backups with system files.
 the middle of an `exec` and at its prompt under `rpc term`, and `rpc` answers
 from an HTTP server on 127.0.0.1 (redirects, a 404, gzip, a slow server, the
 allowlist on every hop, the size cap, a cancel from either side).
+`tests/test_web_js.py` runs the browser tool's own tests (`web/test/*.test.js`:
+the link client, version comparison, updates, packages and the network bridge)
+under Deno or Node, and is skipped with neither.
 A few tests check the tool against the firmware's own files (its default
 package index and the index fixtures). They read a checkout of the RPCortex
 repository named by `RPCORTEX_DIR`, and are skipped without one; CI always

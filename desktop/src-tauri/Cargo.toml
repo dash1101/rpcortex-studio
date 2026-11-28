@@ -1,0 +1,29 @@
+[package]
+name = "rpc-studio"
+version = "1.5.2"
+description = "RPC Studio for the desktop: the RPCortex device tool with the computer's own serial ports"
+edition = "2021"
+license-file = "../../LICENSE"
+publish = false
+
+[lib]
+name = "rpc_studio_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+# Without the libudev feature, ports are listed from sysfs on Linux (with their
+# USB vendor and product ids), so building needs no libudev headers.
+serialport = { version = "4", default-features = false }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

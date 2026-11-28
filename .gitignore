@@ -4,3 +4,5 @@ CLAUDE.md
 build/
 dist/
 *.spec
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

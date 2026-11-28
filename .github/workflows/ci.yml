@@ -30,6 +30,19 @@ jobs:
         shell: bash
         env: { RPCORTEX_DIR: "${{ github.workspace }}/rpcortex" }
         run: python -m unittest discover -s tests -v
+  desktop:
+    # The desktop app's Rust tests (serial ports over a pseudo-terminal, file names),
+    # and the themes file still matches rpctool/tui/themes.py.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
+      - name: Tests
+        working-directory: desktop/src-tauri
+        run: cargo test
+      - name: Themes up to date
+        run: python3 tools/theme_css.py --check
   android:
     runs-on: ubuntu-22.04
     steps:

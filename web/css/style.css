@@ -431,3 +431,24 @@ dialog input { width: 100%; margin-bottom: 1rem; font-family: var(--mono); }
 @media (prefers-reduced-motion: no-preference) {
   .transfers progress { transition: width 0.2s; }
 }
+
+/* --- the desktop app's port chooser (js/tauriserial.js) ------------------- */
+
+.port-picker {
+  border: 1px solid var(--line-hi);
+  border-radius: var(--r-block);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 1.1rem 1.2rem;
+  width: min(32rem, calc(100vw - 2rem));
+}
+.port-picker::backdrop { background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.port-list { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.6rem 0 0.9rem; }
+.port-list button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem;
+  text-align: left; padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line); border-radius: var(--r-control);
+  background: var(--bg); color: var(--ink); font: inherit; cursor: pointer;
+}
+.port-list button:hover, .port-list button:focus-visible { border-color: var(--accent); }
+.port-list code { color: var(--muted); font-size: 0.82rem; }

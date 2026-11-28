@@ -6,6 +6,7 @@ import {
 } from "./link.js";
 import { linkArch, packagesPane } from "./pkgs.js";
 import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
+import { tauriPresent, tauriSerial } from "./tauriserial.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
 
@@ -351,6 +352,15 @@ async function consoleFor() {
 }
 
 function saveFile(data, name) {
+  // The desktop app saves through the system's own Save dialog: its webview does
+  // not download links.
+  if (tauriPresent()) {
+    window.__TAURI__.core.invoke("save_file", data instanceof Uint8Array ? data : new Uint8Array(data),
+      { headers: { "x-name": encodeURIComponent(name) } })
+      .then((where) => { if (where) toast(`Saved ${name}.`); })
+      .catch((e) => fail(new RpcError(`Could not save ${name}: ${e}`)));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([data]));
   const a = el("a", { href: url, download: name });
   document.body.append(a);
@@ -691,6 +701,10 @@ async function start() {
     const { demoSerial } = await import("./demo.js");
     S.serial = demoSerial();
     $("#connect-status").textContent = "Demo mode: a pretend device stands in for a real one. Choose device to connect to it.";
+  } else if (tauriPresent()) {
+    // The desktop app: its own serial ports, in Web Serial's shape.
+    S.serial = tauriSerial();
+    S.serial.addEventListener("connect", () => { if (!S.line && S.port) $("#btn-reconnect").hidden = false; });
   } else if (webSerialSupported()) {
     S.serial = navigator.serial;
     S.serial.addEventListener("connect", () => { if (!S.line && S.port) $("#btn-reconnect").hidden = false; });
