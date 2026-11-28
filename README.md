@@ -94,6 +94,30 @@ either differs.
 Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
 `python3 tools/theme_css.py` writes `web/css/themes.css`.
 
+## Without a cable (Bluetooth)
+
+The browser tool can reach a Pico W or Pico 2 W over Bluetooth, in Chrome, Edge and
+other Chromium browsers on Windows, macOS, ChromeOS and Android (on Linux, where the
+browser has Web Bluetooth switched on). Firefox and Safari do not have Web Bluetooth.
+
+1. Connect over the cable, open the Device tab, and choose **Pair this browser**. It
+   asks for the account's password and sends it to the board over the cable only.
+2. Switch the board's link on, once: **Turn the Bluetooth link on** there, or
+   `sudo bt link on` at its prompt. It stays on across restarts.
+3. From then on, **Connect over Bluetooth** on the Connect tab, cable or not.
+
+Files, Run, Packages and Device work over it; the Terminal does not, since the board
+runs link mode only on that connection. The channel is the board's own (LINK.md,
+"Over Bluetooth", in the RPCortex repository): the key pairing hands back is kept by
+the browser as a key that can be used but not read out of it, every connection makes
+fresh session keys, and nothing secret ever goes over the air. `bt link list` on the
+board shows the paired browsers, `bt link revoke <id>` removes one, and **Forget**
+on the Connect tab removes it from the browser. The hosted copy on rpc.novalabs.app
+keeps its pairings under that site's address.
+
+The desktop app has no Bluetooth: the system web views it uses do not offer Web
+Bluetooth. `web/test/ble-e2e.js` drives the link from Linux with Deno and BlueZ.
+
 ## On Android
 
 The same connection, from a phone or tablet: the device and its health, files both
