@@ -1,0 +1,184 @@
+/* GENERATED from rpctool/tui/themes.py by tools/theme_css.py: Orbit's themes, the same
+   tokens the terminal and phone apps use. Edit themes.py, then run the tool. */
+
+:root {
+  --bg: #1c1c1e;
+  --raise: #262629;
+  --line: #3d3d42;
+  --line-hi: #5b5b62;
+  --text: #d6d6d8;
+  --muted: #8c8c93;
+  --legend: #9a9aa1;
+  --accent: #f0668e;
+  --accent-ink: #1c1c1e;
+  --ok: #23a55a;
+  --warn: #f0b232;
+  --down: #f23f43;
+  --off: #6d6f78;
+  --sel: #e8e8ea;
+  color-scheme: dark;
+}
+
+[data-theme="tui"] {
+  --bg: #1c1c1e;
+  --raise: #262629;
+  --line: #3d3d42;
+  --line-hi: #5b5b62;
+  --text: #d6d6d8;
+  --muted: #8c8c93;
+  --legend: #9a9aa1;
+  --accent: #f0668e;
+  --accent-ink: #1c1c1e;
+  --ok: #23a55a;
+  --warn: #f0b232;
+  --down: #f23f43;
+  --off: #6d6f78;
+  --sel: #e8e8ea;
+  color-scheme: dark;
+}
+
+[data-theme="phosphor"] {
+  --bg: #070c08;
+  --raise: #0d1710;
+  --line: #1d3a23;
+  --line-hi: #2f6a3b;
+  --text: #a8ffb0;
+  --muted: #4f9a5a;
+  --legend: #62b96e;
+  --accent: #39ff7a;
+  --accent-ink: #04140a;
+  --ok: #39ff7a;
+  --warn: #e6ff5c;
+  --down: #ff5c5c;
+  --off: #2f5a36;
+  --sel: #a8ffb0;
+  color-scheme: dark;
+}
+
+[data-theme="amber"] {
+  --bg: #120d05;
+  --raise: #1d1508;
+  --line: #3e2e12;
+  --line-hi: #6b4e1c;
+  --text: #ffcf7a;
+  --muted: #a07a3c;
+  --legend: #c4913f;
+  --accent: #ffb000;
+  --accent-ink: #120d05;
+  --ok: #ffd36b;
+  --warn: #ff8a3d;
+  --down: #ff4d3d;
+  --off: #5e4722;
+  --sel: #ffcf7a;
+  color-scheme: dark;
+}
+
+[data-theme="ember"] {
+  --bg: #1a1412;
+  --raise: #251c18;
+  --line: #3f302a;
+  --line-hi: #644a3f;
+  --text: #ecd9cf;
+  --muted: #9a8276;
+  --legend: #b08d7e;
+  --accent: #ff7a45;
+  --accent-ink: #1a1412;
+  --ok: #9ccc65;
+  --warn: #ffc24b;
+  --down: #ff4f4f;
+  --off: #6b574e;
+  --sel: #f3e3da;
+  color-scheme: dark;
+}
+
+[data-theme="frost"] {
+  --bg: #1b2028;
+  --raise: #232a35;
+  --line: #36404f;
+  --line-hi: #4f5d72;
+  --text: #dbe3ee;
+  --muted: #8592a6;
+  --legend: #93a4bb;
+  --accent: #7cc4e8;
+  --accent-ink: #12171e;
+  --ok: #8fcf8a;
+  --warn: #ebcb7d;
+  --down: #e0707a;
+  --off: #5d6879;
+  --sel: #e6edf5;
+  color-scheme: dark;
+}
+
+[data-theme="lilac"] {
+  --bg: #1d1a24;
+  --raise: #26222f;
+  --line: #3b3448;
+  --line-hi: #594e6d;
+  --text: #e4ddf0;
+  --muted: #9389a6;
+  --legend: #a596c2;
+  --accent: #b794f6;
+  --accent-ink: #1d1a24;
+  --ok: #7bd88f;
+  --warn: #f2c66d;
+  --down: #f7768e;
+  --off: #625a73;
+  --sel: #efe9f9;
+  color-scheme: dark;
+}
+
+[data-theme="mono"] {
+  --bg: #111111;
+  --raise: #1c1c1c;
+  --line: #333333;
+  --line-hi: #555555;
+  --text: #e0e0e0;
+  --muted: #8a8a8a;
+  --legend: #9e9e9e;
+  --accent: #ffffff;
+  --accent-ink: #111111;
+  --ok: #cfcfcf;
+  --warn: #a8a8a8;
+  --down: #ffffff;
+  --off: #4a4a4a;
+  --sel: #ffffff;
+  color-scheme: dark;
+}
+
+[data-theme="ocean"] {
+  --bg: #0d1b24;
+  --raise: #13252f;
+  --line: #20394a;
+  --line-hi: #315670;
+  --text: #cfe6f0;
+  --muted: #6f93a5;
+  --legend: #7fa8bb;
+  --accent: #2ec4b6;
+  --accent-ink: #062027;
+  --ok: #3ddc97;
+  --warn: #ffbf46;
+  --down: #ff6b6b;
+  --off: #3b5566;
+  --sel: #d8eef7;
+  color-scheme: dark;
+}
+
+[data-theme="paper"] {
+  --bg: #f3f0e8;
+  --raise: #e9e5da;
+  --line: #c4bdae;
+  --line-hi: #8f877a;
+  --text: #2a2826;
+  --muted: #6b655e;
+  --legend: #6a645c;
+  --accent: #c2366b;
+  --accent-ink: #ffffff;
+  --ok: #16733d;
+  --warn: #8f5b12;
+  --down: #c53030;
+  --off: #a39d92;
+  --sel: #2a2826;
+  color-scheme: light;
+}
+
+/* The theme names, in Orbit's order, for a picker: tui phosphor amber ember frost lilac mono ocean paper */

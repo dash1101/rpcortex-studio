@@ -180,7 +180,7 @@ Ctrl+C.
 | `log` | `rpc log` prints the device's log (`logdump`). |
 | `ps` | `rpc ps` lists its tasks. |
 | `flash` | `rpc flash out/rpcortex-v2-pico2_w.uf2` resets the board into BOOTSEL (by opening the port at 1200 baud), waits for its drive, checks the image is for that chip, and copies it on. The firmware is replaced and the files are kept. |
-| `web` | `rpc web` opens the browser tool on the RPCortex site. `--dir <tools/web>` serves a local copy on http://localhost:8765 instead (`--port` picks another port). |
+| `web` | `rpc web` opens the browser tool on the RPCortex site. `--dir web` serves a local copy (this repository's web folder) on http://localhost:8765 instead (`--port` picks another port). |
 | `watch` | `rpc watch "meminfo" --every 5` runs a command again and again until Ctrl+C. |
 
 | `tui` | `rpc tui` is a full-screen program for the device. See below. |

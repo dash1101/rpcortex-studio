@@ -955,7 +955,7 @@ def build_parser():
     p = add("web", cmd_web, "serve the browser tool on localhost and open it", parent=no_port)
     p.add_argument("--port", dest="web_port", type=int, default=8765,
                    help="the HTTP port on localhost (default 8765)")
-    p.add_argument("--dir", default=None, help="serve a local copy of the browser tool (the tools/web folder of the RPCortex repository) instead of opening the hosted one")
+    p.add_argument("--dir", default=None, help="serve a local copy of the browser tool (the web folder of this repository) instead of opening the hosted one")
     p.add_argument("--no-browser", action="store_true")
 
     from . import tui as _tui
