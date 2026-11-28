@@ -11,7 +11,7 @@ Three ways to use it on a computer, and an app for Android ([below](#on-android)
 
 - **RPC Studio for the desktop** ([below](#the-desktop-app)), a window with the
   device, its files, packages, firmware and a terminal, in Orbit's themes. The same
-  page runs in a browser at [rpc.novalabs.app/tool.html](https://rpc.novalabs.app/tool.html).
+  page runs in a browser at [rpc.novalabs.app/studio](https://rpc.novalabs.app/studio/).
 - **`rpcortex-studio`** with nothing after it opens the full-screen app (`rpc
   tui`): the device, its files, packages, firmware, logs and tasks, and a
   terminal.
@@ -50,7 +50,7 @@ python3 rpc.py info          # or: python3 -m rpctool info
 `web/` is the device tool as a page: Connect, Terminal, Files, Run, Packages,
 Firmware and Device, over the same link protocol (`web/js/link.js`). In Chrome or
 Edge it uses Web Serial; the RPCortex site serves a copy
-(`tools/sync-vela-tool.sh` in the site's repository copies it from here).
+(`tools/sync-studio.sh` in the site's repository copies it from here, to rpc.novalabs.app/studio/).
 
 `desktop/` puts that page in a window of its own, with Tauri (Rust and the system's
 own web view, so the program is a few megabytes). The web views have no Web Serial,
