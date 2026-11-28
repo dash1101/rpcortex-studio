@@ -324,6 +324,23 @@ mod tests {
         s.close();
     }
 
+    /// Opening the board's port at 1200 baud and closing it restarts it into BOOTSEL
+    /// (the Pico SDK's reset), as the page's "Reset to BOOTSEL" does through
+    /// serial_open. Leaves the board in BOOTSEL: `picotool reboot` brings it back.
+    /// RPC_TEST_BOOTSEL_PORT=/dev/serial/by-id/... cargo test -- --ignored bootsel
+    #[test]
+    #[ignore]
+    fn bootsel_reset() {
+        let path = std::env::var("RPC_TEST_BOOTSEL_PORT").expect("RPC_TEST_BOOTSEL_PORT");
+        let port = serialport::new(&path, 1200).open().unwrap();
+        let s = Session::start(port, |_| {}, |_| {}).unwrap();
+        let _ = s.signals(Some(true), None);
+        std::thread::sleep(Duration::from_millis(100));
+        s.close();
+        let gone = (0..50).any(|_| { std::thread::sleep(Duration::from_millis(100)); !std::path::Path::new(&path).exists() });
+        assert!(gone, "the port is still there: the board did not restart");
+    }
+
     /// The attached board, when one is named: RPC_TEST_PORT=/dev/serial/by-id/...
     /// Sends a blank line and expects the console to answer with something.
     #[test]

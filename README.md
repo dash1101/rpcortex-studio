@@ -87,6 +87,10 @@ it is listed and answers, and `RPC_TEST_PORT=<its port> cargo run --example e2e`
 `web/test/desktop/e2e.html` enters link mode, sends and fetches 64 KB, loads the
 terminal, and checks the content policy and the port check refuse what they should.
 
+A release tag `vX.Y.Z` must match both `rpctool/__init__.py` (`__version__`) and
+`desktop/src-tauri/Cargo.toml` (`version`): the release checks each and stops if
+either differs.
+
 Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
 `python3 tools/theme_css.py` writes `web/css/themes.css`.
 

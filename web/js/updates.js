@@ -560,7 +560,10 @@ export function firmwarePane(ctx) {
     $("#fw-uf2-write").hidden = typeof globalThis.showDirectoryPicker !== "function";
     $("#fw-uf2-hint").textContent = typeof globalThis.showDirectoryPicker === "function"
       ? "Reset to BOOTSEL, then choose the drive that appears and the page writes the image onto it. Or save the .uf2 and drag it there yourself."
-      : "This browser cannot write to a drive, so save the .uf2, reset the board to BOOTSEL, and drag the file onto the drive named RP2350 or RPI-RP2.";
+      : globalThis.__TAURI__
+        // The desktop app: its Save dialog can put the file straight onto the drive.
+        ? "Reset to BOOTSEL, then save the .uf2 and choose the drive named RP2350 or RPI-RP2 in the Save dialog. The board restarts with it."
+        : "This browser cannot write to a drive, so save the .uf2, reset the board to BOOTSEL, and drag the file onto the drive named RP2350 or RPI-RP2.";
     busy(P.busy);
   }
 
