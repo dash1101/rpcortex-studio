@@ -42,7 +42,7 @@ const prop = async (path, iface, name) => (await sh("busctl", ["get-property", "
 const NAME_UUID = "00002a00-0000-1000-8000-00805f9b34fb";
 let namePath = null;
 async function connect() {
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     await call(dev, "org.bluez.Device1.Disconnect").catch(() => {});
     await new Promise((r) => setTimeout(r, 1200));
     try { await call(dev, "org.bluez.Device1.Connect"); } catch (e) { continue; }
@@ -56,7 +56,7 @@ async function connect() {
       return;
     }
   }
-  throw new Error("could not connect in 8 tries");
+  throw new Error("could not connect in 12 tries");
 }
 const connects = [];
 async function disconnect() { await call(dev, "org.bluez.Device1.Disconnect").catch(() => {}); }
@@ -111,7 +111,15 @@ async function session() {
   const waiters = [];
   const mon = notifications(c.tx, (b) => { reader.push(b); for (const w of waiters.splice(0)) w(); });
   await new Promise((r) => setTimeout(r, 300));                       // the monitor is listening
-  await call(c.tx, "org.bluez.GattCharacteristic1.StartNotify");
+  // BlueZ keeps a subscription only while the D-Bus client that asked for it is
+  // there: one `gdbus call` exits at once and BlueZ writes 0x0000 to the board
+  // straight after the 0x0001 (seen on the board as "last CCC 0000"). bluetoothctl
+  // stays, holding it, as a browser page does.
+  const holder = new Deno.Command("bluetoothctl", { stdin: "piped", stdout: "null", stderr: "null" }).spawn();
+  const say = async (t) => { const w = holder.stdin.getWriter(); await w.write(enc.encode(t + "\n")); w.releaseLock(); };
+  await say("menu gatt"); await say(`select-attribute ${c.tx}`); await say("notify on");
+  for (let i = 0; i < 30 && !/true/.test(await prop(c.tx, "org.bluez.GattCharacteristic1", "Notifying")); i++)
+    await new Promise((r) => setTimeout(r, 100));
   const next = async (ms = 8000) => {
     const until = Date.now() + ms;
     for (;;) {
@@ -121,7 +129,12 @@ async function session() {
       await new Promise((r) => { waiters.push(r); setTimeout(r, 100); });
     }
   };
-  const close = async () => { try { mon.kill(); } catch (e) { /* gone */ } await disconnect(); };
+  const close = async () => {
+    try { await say("notify off"); await say("quit"); } catch (e) { /* gone */ }
+    try { holder.kill(); } catch (e) { /* gone */ }
+    try { mon.kill(); } catch (e) { /* gone */ }
+    await disconnect();
+  };
   return { c, next, close };
 }
 
@@ -187,7 +200,7 @@ async function session() {
   await send("EXEC hex /os/btlink.cfg");
   let o2 = ""; for (;;) { const f = await readFrame(); if (!f) break; if (f.startsWith("OUT ")) o2 += atob(f.slice(4)); else { fin = f; break; } }
   check(/sudo|permission|not allowed|admin/i.test(o2) || /rc=1/.test(fin || ""), "the credential file is not readable from the session without sudo");
-  await send("EXEC help");
+  await send("EXEC help; help; help");
   let o3 = ""; for (;;) { const f = await readFrame(); if (!f) break; if (f.startsWith("OUT ")) o3 += atob(f.slice(4)); else { fin = f; break; } }
   check(o3.length > 2000 && fin.startsWith("OK"), `a ${o3.length}-byte answer across several records in ${Date.now() - t1} ms`);
   await send("BTPAIR eA== eA==");
