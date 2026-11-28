@@ -102,7 +102,10 @@ function b64(bytes) {
 export class MockDevice {
   constructor({ link = true, login = false, crlf = true, noise = 0, board = "pico2_w", user = "root",
                 proto = 2, os = "v2.01-beta", build = "554", network = true, manifest = null,
-                capacity = 16 << 20, updateDelay = 30, fromFileYes = true, netless = false } = {}) {
+                capacity = 16 << 20, updateDelay = 30, fromFileYes = true, netless = false, ble = false } = {}) {
+    // The Bluetooth link (protocol 4): HELLO says ble=1, BTPAIR issues credentials.
+    this.ble = ble;
+    this.bleCreds = [];
     this.linkSupported = link;
     // Firmware with `update from-file --yes` (false: one from before it).
     this.fromFileYes = fromFileYes;
@@ -811,7 +814,7 @@ export class MockDevice {
 
   hello() {
     const cwd = this.cwd.replace(/%/g, "%25").replace(/ /g, "%20");
-    const bridge = this.proto >= 3 ? ` bridge=${this.netless ? 1 : 0}` : "";
+    const bridge = (this.proto >= 3 ? ` bridge=${this.netless ? 1 : 0}` : "") + (this.proto >= 4 ? ` ble=${this.ble ? 1 : 0}` : "");
     this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}`);
   }
 
@@ -840,6 +843,7 @@ export class MockDevice {
         if (!this.netless) this.frame("ERR nobridge this image has a network of its own");
         else { if (rest === "on" || rest === "off") this.bridgeOffered = rest === "on"; this.frame(`OK bridge=${this.bridgeOffered ? "on" : "off"} chunk=768`); }
       }
+      else if (verb === "BTPAIR" && this.proto >= 4) this.lBtpair(rest);
       else if (verb === "BYE") { this.byes++; this.frame("OK"); break; }
       else this.frame("ERR badreq unknown verb " + verb);
     }
@@ -865,6 +869,24 @@ export class MockDevice {
       return this.frame("ERR sudo sudo needs a password: send AUTH, then the request again");
     }
     this.frame(`OK rc=${rc ? 1 : 0} truncated=0`);
+  }
+
+  // BTPAIR <password b64> <name b64>, as link.cpp's do_btpair answers it.
+  lBtpair(rest) {
+    if (!this.ble) return this.frame("ERR unsupported this image has no Bluetooth");
+    if (this.overBle) return this.frame("ERR perm pair over USB or SSH, not over the Bluetooth link");
+    const [pwb, nameb] = rest.split(" ");
+    let pw, name;
+    try { pw = atob(pwb || ""); name = atob(nameb || ""); } catch (e) { return this.frame("ERR badreq BTPAIR <password in base64> <name in base64>"); }
+    if (nameb === undefined) return this.frame("ERR badreq BTPAIR <password in base64> <name in base64>");
+    const want = this.users[this.user];
+    if (want === null) return this.frame("ERR auth an account with no password cannot pair");
+    if (pw !== want) return this.frame("ERR auth wrong password");
+    if (this.bleCreds.length >= 8) return this.frame("ERR full 8 hosts are paired already; 'bt link revoke' one");
+    const hex = (n) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const c = { id: hex(16), secret: hex(32), user: this.user, name: name.slice(0, 32) };
+    this.bleCreds.push(c);
+    this.frame(`OK id=${c.id} secret=${c.secret} name=RPC%20${this.deviceId || "vela"} on=${this.bleOn ? 1 : 0}`);
   }
 
   lAuth(rest) {

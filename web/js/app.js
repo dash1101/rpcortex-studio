@@ -1,12 +1,15 @@
 // The page: one serial port, a terminal on it, and link mode for everything
 // else. Switching panes switches the device between the two.
 
-import {
+import { adoptRemoteLink,
   enterLink, joinPath, parentPath, quote, LinkError, RpcError, Bridge, TermBridge,
 } from "./link.js";
 import { linkArch, packagesPane } from "./pkgs.js";
 import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
 import { tauriPresent, tauriSerial } from "./tauriserial.js";
+import { BleLine, BLE_SERVICE } from "./bleline.js";
+import { saveCred, listCreds, forgetCred } from "./blestore.js";
+import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
 
@@ -127,8 +130,8 @@ function setMode(m) {
   $("#conn-mode").textContent = MODE_TEXT[m];
   const on = m !== "off";
   $("#btn-disconnect").disabled = !on;
-  $("#btn-bootsel").disabled = !on;
-  $("#btn-ctrlc").disabled = !on;
+  $("#btn-bootsel").disabled = !on || !!S.ble;
+  $("#btn-ctrlc").disabled = !on || !!S.ble;
   renderPrompt();
 }
 
@@ -145,6 +148,7 @@ function renderPrompt() {
 
 function portName() {
   const i = S.line ? S.line.info() : {};
+  if (i.ble) return i.name + " (Bluetooth)";
   return i.usbVendorId === RPI_VID ? (i.usbProductId === 0x0011 ? "RPCortex" : "Pico") : "serial port";
 }
 
@@ -173,6 +177,11 @@ function switchTo(target) {
 
 async function doSwitch(target) {
   if (!S.line) throw new RpcError("Not connected. Choose a device on the Connect tab.");
+  // Over Bluetooth the board runs link mode and nothing else.
+  if (S.ble) {
+    if (target === "link" && S.link) return S.link;
+    throw new RpcError("Over Bluetooth there is no terminal: the board runs link mode only. Run takes commands.");
+  }
   if (target === "link") {
     if (S.mode === "link" && S.link && !S.link.dropped) return S.link;
     if (S.mode === "legacy") {
@@ -192,20 +201,7 @@ async function doSwitch(target) {
         setMode("legacy");
         throw new RpcError("This firmware is older than link mode. The Terminal works; Files, Run, Packages and Device need newer firmware.");
       }
-      S.link = r.link;
-      // sudo (firmware with link protocol 2): installing a package or changing
-      // /os or /etc asks for the account's password once, and again if wrong.
-      S.link.sudoPassword = (who, wrong) => ask({
-        title: wrong ? `Wrong password. Password for ${who}` : `Password for ${who}`,
-        body: "This needs sudo on the device. It counts for a few minutes." +
-              (DEMO ? " (The demo device's password is demo.)" : ""),
-        input: "", ok: "Continue", secret: true,
-      });
-      S.cwd = S.link.hello.cwd || "/";
-      setMode("link");
-      renderFacts();
-      if (S.pk) S.pk.render();
-      if (S.fw) S.fw.refresh();
+      adoptLink(r.link);
       return S.link;
     } catch (e) {
       if (S.line && S.mode === "switching") { S.line.setSink(termWrite); setMode("terminal"); }
@@ -227,6 +223,23 @@ async function doSwitch(target) {
     if (S.mode !== "legacy") setMode("terminal");
   }
   return null;
+}
+
+function adoptLink(link) {
+  S.link = link;
+  // sudo (firmware with link protocol 2): installing a package or changing
+  // /os or /etc asks for the account's password once, and again if wrong.
+  S.link.sudoPassword = (who, wrong) => ask({
+    title: wrong ? `Wrong password. Password for ${who}` : `Password for ${who}`,
+    body: "This needs sudo on the device. It counts for a few minutes." +
+          (DEMO ? " (The demo device's password is demo.)" : ""),
+    input: "", ok: "Continue", secret: true,
+  });
+  S.cwd = S.link.hello.cwd || "/";
+  setMode("link");
+  renderFacts();
+  if (S.pk) S.pk.render();
+  if (S.fw) S.fw.refresh();
 }
 
 const needLink = () => switchTo("link");
@@ -282,6 +295,8 @@ async function disconnect() {
   // waiting in the middle of it.
   if (S.runAbort) S.runAbort.abort();
   try { if (S.mode === "link" && S.link) await S.link.bye(); } catch (e) { /* closing anyway */ }
+  stopKeepalive();
+  S.ble = false;
   S.line = null;
   S.link = null;
   await line.close();
@@ -292,6 +307,8 @@ async function disconnect() {
 }
 
 function lost() {
+  stopKeepalive();
+  S.ble = false;
   S.line = null;
   S.link = null;
   setMode("off");
@@ -673,7 +690,9 @@ function renderFacts() {
   const rows = [["Firmware", h.os ? `${h.os} (build ${h.build})` : null], ["Board", h.board],
     ["Packages", S.link ? linkArch(h) : null], ["Account", h.user], ["Folder", h.cwd], ["Link protocol", h.proto]];
   for (const [k, v] of rows) if (v) dl.append(el("dt", {}, k), el("dd", {}, v));
+  if (S.ble) dl.append(el("dt", {}, "Connection"), el("dd", {}, "Bluetooth, encrypted (LINK.md)"));
   renderPrompt();
+  renderPair();
 }
 
 async function deviceCommand(cmd) {
@@ -694,12 +713,108 @@ async function reboot() {
   }
 }
 
+// --- Bluetooth (LINK.md "Over Bluetooth") ---------------------------------------------
+
+// The board ends a Bluetooth session after 90 s with no request; a PING when the
+// line has been quiet for 30 keeps it.
+function startKeepalive(line) {
+  stopKeepalive();
+  S.keep = setInterval(() => {
+    if (S.ble && S.link && !S.link.busy && Date.now() - line.lastWrite > 30000) S.link.ping().catch(() => {});
+  }, 5000);
+}
+function stopKeepalive() { if (S.keep) clearInterval(S.keep); S.keep = null; }
+
+async function renderBle() {
+  const block = $("#ble-block");
+  if (!S.bluetooth) { block.hidden = true; return; }
+  block.hidden = false;
+  const creds = await listCreds();
+  const list = $("#ble-list");
+  list.textContent = "";
+  for (const c of creds) {
+    list.append(el("li", {}, el("span", {}, `${c.name}`), el("span", { class: "hint" }, ` as ${c.user}`),
+      el("button", { class: "link-btn", onclick: async () => {
+        const yes = await ask({ title: `Forget ${c.name}?`, body: "This browser will need pairing again to connect to it. The board keeps its record until 'bt link revoke' removes it.", ok: "Forget", danger: true });
+        if (yes) { await forgetCred(c.id); renderBle(); }
+      } }, "Forget")));
+  }
+  $("#btn-ble").disabled = !creds.length;
+  if (!creds.length) $("#btn-ble").title = "Pair this browser over the cable first (Device tab).";
+}
+
+async function connectBle() {
+  const creds = await listCreds();
+  if (!creds.length) throw new RpcError("This browser is not paired with a board yet. Connect over the cable, then pair it on the Device tab.");
+  $("#connect-status").textContent = "Choose the board in the browser's list.";
+  let device;
+  try {
+    device = await S.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE] }] });
+  } catch (e) {
+    if (e && e.name === "NotFoundError") { $("#connect-status").textContent = "No board chosen."; return; }
+    throw e;
+  }
+  // The board's advertised name says which credential is its; with one, it is that one.
+  const cred = creds.find((c) => c.name === device.name) || (creds.length === 1 ? creds[0] : null);
+  if (!cred) throw new RpcError(`This browser has no pairing for ${device.name || "that board"}. Pair it over the cable first.`);
+  if (S.line) await disconnect();
+  $("#connect-status").textContent = `Connecting to ${device.name || "the board"} over Bluetooth...`;
+  const line = new BleLine(device);
+  await line.open(cred);
+  line.onLost = lost;
+  S.port = null;
+  S.line = line;
+  S.ble = true;
+  S.tb = null;
+  try {
+    adoptLink(await adoptRemoteLink(line, { onNoise: noise }));
+  } catch (e) {
+    S.line = null; S.ble = false; await line.close(); setMode("off"); throw e;
+  }
+  startKeepalive(line);
+  $("#btn-reconnect").hidden = true;
+  $("#connect-status").textContent = `Connected to ${device.name || "the board"} over Bluetooth, as ${S.link.hello.user}.`;
+  if (S.pane !== "connect" && LINK_PANES.has(S.pane)) await showPane(S.pane);
+}
+
+function renderPair() {
+  const block = $("#ble-pair-block");
+  const h = S.link ? S.link.hello : null;
+  block.hidden = !(S.bluetooth && h && h.ble === "1" && !S.ble);
+}
+
+async function pairBle() {
+  const h = S.link.hello;
+  const pw = await ask({ title: `Password for ${h.user}`, body: "Pairing proves it is you. The password goes to the board over this cable, and is not kept.",
+                         input: "", ok: "Pair", secret: true });
+  if (pw == null) return;
+  const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+  const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "a computer";
+  const { final } = await S.link.request(`BTPAIR ${b64(pw)} ${b64(`RPC Studio on ${ua}`)}`);
+  const kv = final.kv();
+  const key = await importSecret(hexToBytes(kv.secret));
+  const name = decodeURIComponent(kv.name || "RPCortex");
+  await saveCred({ id: kv.id, key, name, user: h.user, board: h.board, at: Date.now() });
+  $("#ble-pair-status").textContent = `Paired with ${name} as ${h.user}. ` + (kv.on === "1"
+    ? "Its Bluetooth link is on: Connect over Bluetooth on the Connect tab."
+    : "Its Bluetooth link is off; turn it on (it needs sudo), then Connect over Bluetooth on the Connect tab.");
+  $("#btn-ble-on").hidden = kv.on === "1";
+  renderBle();
+}
+
+async function bleOn() {
+  const r = await S.link.exec("sudo bt link on");
+  $("#device-out").textContent = r.text;
+  if (r.rc === 0) $("#btn-ble-on").hidden = true;
+}
+
 // --- start ------------------------------------------------------------------------
 
 async function start() {
   if (DEMO) {
-    const { demoSerial } = await import("./demo.js");
+    const { demoSerial, demoBluetooth } = await import("./demo.js");
     S.serial = demoSerial();
+    S.bluetooth = demoBluetooth();
     $("#connect-status").textContent = "Demo mode: a pretend device stands in for a real one. Choose device to connect to it.";
   } else if (tauriPresent()) {
     // The desktop app: its own serial ports, in Web Serial's shape.
@@ -712,7 +827,9 @@ async function start() {
     $("#unsupported").hidden = false;
     $("#btn-choose").disabled = true;
     const phone = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (phone) $("#unsupported-why").textContent = "Phones and tablets cannot open serial ports from a browser.";
+    if (phone) $("#unsupported-why").textContent = navigator.bluetooth
+      ? "Phones and tablets cannot open serial ports from a browser. A board this browser has been paired with can be reached over Bluetooth, below."
+      : "Phones and tablets cannot open serial ports from a browser.";
     else if (!isSecureContext) $("#unsupported-why").textContent = "Serial ports are offered only to a secure page: open this one over https, or as http://localhost.";
   }
 
@@ -747,6 +864,15 @@ async function start() {
   }
   $(".tabs").addEventListener("keydown", tabKeys);
   $("#btn-choose").addEventListener("click", choosePort);
+  // Web Bluetooth: Chromium browsers, on a secure page (LINK.md "Over Bluetooth").
+  if (!DEMO && globalThis.navigator && navigator.bluetooth) S.bluetooth = navigator.bluetooth;
+  $("#btn-ble").addEventListener("click", () => connectBle().catch((e) => {
+    $("#connect-status").textContent = explain(e);
+    fail(e);
+  }));
+  $("#btn-ble-pair").addEventListener("click", () => pairBle().catch((e) => showError("device", e)));
+  $("#btn-ble-on").addEventListener("click", () => bleOn().catch((e) => showError("device", e)));
+  renderBle();
   $("#btn-reconnect").addEventListener("click", reconnect);
   $("#btn-disconnect").addEventListener("click", () => disconnect().catch(fail));
   $("#btn-bootsel").addEventListener("click", () => bootsel().catch(fail));

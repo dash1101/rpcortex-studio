@@ -702,6 +702,16 @@ export async function enterLink(stream, { user, password, timing, onNoise, bridg
   return r;
 }
 
+// A link that is already running when the connection opens: over SSH and over
+// Bluetooth the board starts link mode itself and sends HELLO first. Nothing is
+// sent here, and never 0x03, which on those links ends link mode.
+export async function adoptRemoteLink(stream, { timing, onNoise } = {}) {
+  const t = { ...Timing, ...(timing || {}) };
+  const r = await awaitHello(stream, t, onNoise);
+  if (r.what !== "hello") throw new RpcError("The board did not start link mode over this connection.");
+  return r.link;
+}
+
 async function enterLinkMode(stream, { user, password, timing, onNoise } = {}) {
   const t = { ...Timing, ...(timing || {}) };
   if (stream.discard) stream.discard();

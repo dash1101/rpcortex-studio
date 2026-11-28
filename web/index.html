@@ -54,6 +54,13 @@
       </div>
       <p class="hint" id="connect-status">Plug the board in with a data cable, then choose it. It is listed as RPCortex, or as a Pico.</p>
 
+      <div class="block" id="ble-block" hidden>
+        <h2>Without a cable</h2>
+        <p class="hint" id="ble-hint">A Pico W or Pico 2 W with the Bluetooth link on (<code>sudo bt link on</code>) can be reached over Bluetooth, once this browser has been paired with it over the cable (the Device tab). The connection is encrypted end to end and only a paired browser can open it.</p>
+        <ul class="ble-list" id="ble-list"></ul>
+        <div class="row"><button id="btn-ble">Connect over Bluetooth</button></div>
+      </div>
+
       <details class="block" id="login-box">
         <summary>If the device asks for a login</summary>
         <p class="hint">Used only when the device is at its login prompt. The password is typed into the device and kept nowhere else.</p>
@@ -253,6 +260,14 @@
         <button class="danger" id="btn-reboot">Restart device</button>
       </div>
       <pre class="out" id="device-out"></pre>
+      <div class="block" id="ble-pair-block" hidden>
+        <h2>Bluetooth</h2>
+        <p class="hint" id="ble-pair-status">Pair this browser to reach this board without a cable. Pairing proves your password to the board over this cable; the key it hands back stays in this browser and cannot be read out of it, and nothing secret ever goes over the air.</p>
+        <div class="row">
+          <button id="btn-ble-pair">Pair this browser</button>
+          <button id="btn-ble-on" hidden>Turn the Bluetooth link on</button>
+        </div>
+      </div>
     </section>
   </main>
 </div>
