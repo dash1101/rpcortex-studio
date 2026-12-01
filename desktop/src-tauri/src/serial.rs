@@ -286,15 +286,23 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn round_trip_over_a_pty() {
-        let (mut dev, host) = serialport::TTYPort::pair().expect("pty pair");
+        let (mut dev, mut host) = serialport::TTYPort::pair().expect("pty pair");
+        // A pseudo-terminal on macOS starts with XON/XOFF on, and the data below
+        // holds 0x13, which stopped its output for good (CI hung for six hours).
+        // The ports the app opens have flow control off; so does this pair now.
+        dev.set_flow_control(serialport::FlowControl::None).unwrap();
+        host.set_flow_control(serialport::FlowControl::None).unwrap();
         dev.set_timeout(Duration::from_secs(2)).unwrap();
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let (etx, erx) = mpsc::channel::<String>();
-        let s = Session::start(Box::new(host), move |b| tx.send(b.to_vec()).unwrap(), move |w| etx.send(w).unwrap()).unwrap();
+        let s = Session::start(Box::new(host), move |b| { let _ = tx.send(b.to_vec()); }, move |w| { let _ = etx.send(w); }).unwrap();
 
-        // Device to page, in more than one read's worth.
+        // Device to page, in more than one read's worth. Written from its own thread,
+        // so a write that cannot finish fails the test below instead of hanging it.
         let big: Vec<u8> = (0..40000u32).map(|i| (i % 251) as u8).collect();
-        dev.write_all(&big).unwrap();
+        let mut writer = dev.try_clone_native().unwrap();
+        let data = big.clone();
+        std::thread::spawn(move || { let _ = writer.write_all(&data); });
         let mut got = Vec::new();
         while got.len() < big.len() {
             got.extend(rx.recv_timeout(Duration::from_secs(5)).expect("bytes from the device"));

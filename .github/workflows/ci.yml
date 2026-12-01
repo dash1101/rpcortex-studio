@@ -41,6 +41,7 @@ jobs:
           - { os: ubuntu-22.04, bundles: "deb,appimage" }
           - { os: windows-2022, bundles: nsis }
           - { os: macos-latest, bundles: dmg }
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
