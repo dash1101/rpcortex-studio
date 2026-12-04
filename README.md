@@ -227,6 +227,39 @@ including after an error or Ctrl+C. Lines the device's background services
 print while `rpc` works are shown on stderr as `[device] ...`; `-q` hides them
 and the progress bars.
 
+## SSH to a wired board
+
+A board plugged in by USB has no network address of its own: the network belongs to the
+computer it is plugged into. That computer's SSH server can stand in for it. `rpc gateway`
+turns one SSH login on the computer into a terminal on the board, and nothing else:
+
+```
+# on the computer the board is plugged into, in ~/.ssh/authorized_keys (one line):
+command="rpc gateway E665983523988936",restrict,pty ssh-ed25519 AAAA... you@laptop
+```
+
+```
+ssh -t you@that-computer
+```
+
+`E665983523988936` is the board's serial number (`rpc ports` lists it; a piece of it is
+enough), and the key is the one you log in with from elsewhere. `restrict` turns off
+port forwarding and everything else for that key, and `command=` means the key can do
+nothing but this.
+
+- **The board still asks who you are.** Every session starts at the board's own login
+  prompt and ends logged out, whatever was left signed in before.
+- **One at a time.** The gateway takes the port for itself: a second SSH session, `rpc exec`
+  or the desktop app is told the board is in use until the first one leaves.
+- **Online through the computer.** Like `rpc term`, it offers the board this computer's
+  connection, so `wget`, `pkg` and `update` work from the SSH session on a board with no
+  Wi-Fi.
+- `Ctrl+]` leaves; so does closing the SSH connection, which logs the board out and lets
+  the port go.
+
+A board with Wi-Fi (a Pico W or Pico 2 W) has an SSH server of its own (`sudo ssh server
+on`) and does not need this.
+
 ## Commands
 
 Each has `--help`. The exit status is 0 on success and 1 on failure; `exec`

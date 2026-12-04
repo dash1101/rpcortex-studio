@@ -15,6 +15,7 @@ from . import __version__
 from . import backup as _backup
 from . import bridge as _bridge
 from . import flash as _flash
+from . import gateway as _gateway
 from . import repo as _repo
 from . import term as _term
 from . import transport
@@ -252,6 +253,11 @@ def cmd_info(ctx, a):
         out("{:<10}{} KB free of {} KB{}".format("storage", free, total,
             " ({}% used)".format(used) if used is not None else ""))
     return 0
+
+
+def cmd_gateway(ctx, a):
+    """A board's console as an SSH login on this computer (gateway.py)."""
+    return _gateway.run(a.board, bridge=ctx.bridge(term=True))
 
 
 def cmd_term(ctx, a):
@@ -859,6 +865,12 @@ def build_parser():
     add("info", cmd_info, "show the device's version, board, memory and storage")
     add("term", cmd_term, "an interactive terminal on the console (Ctrl+] quits)",
         aliases=("shell",))
+    p = add("gateway", cmd_gateway,
+            "a board's console for an SSH login to this computer: one session at a time, "
+            "starting and ending at the board's login prompt (README, 'SSH to a wired board')")
+    p.add_argument("board", nargs="?", default=None,
+                   help="the board's serial number or a piece of it, or its port "
+                        "(the only board attached when left out)")
 
     p = add("exec", cmd_exec, "run a command line and exit with its status")
     p.add_argument("command", nargs="+", help="the command line (quote it to keep ; | > for the device)")
