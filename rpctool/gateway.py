@@ -107,11 +107,13 @@ def _drain(s, seconds):
 
 
 LOGIN_MARK = b"Username"
+# What a board prints above its login prompt while `network off` holds (session.cpp).
+NETOFF_MARK = b"Switched off on this board"
 
 
 def to_login(s):
-    """Bring the console to its login prompt, whatever was running. True when it is
-    there. Ctrl+C ends a command or a full-screen app, `logout` leaves a shell; at
+    """Bring the console to its login prompt, whatever was running. What it printed
+    on the way when it is there, None when it is not. Ctrl+C ends a command or a full-screen app, `logout` leaves a shell; at
     the login prompt already, the Enter just asks again."""
     s.write(b"\x03")
     _drain(s, 0.4)
@@ -119,10 +121,10 @@ def to_login(s):
     seen = _drain(s, 0.8)
     for _ in range(3):
         if LOGIN_MARK in seen[-400:]:
-            return True
+            return seen
         s.write(b"logout\r")
         seen = _drain(s, 1.2)
-    return LOGIN_MARK in seen[-400:]
+    return seen if LOGIN_MARK in seen[-400:] else None
 
 
 def run(name, bridge=None, out=None):
@@ -140,9 +142,15 @@ def run(name, bridge=None, out=None):
             pass
 
     try:
-        if not to_login(s):
-            raise RpcError("the board's console did not come to its login prompt; "
+        seen = to_login(s)
+        if seen is None:
+            raise RpcError("the board's console did not come to its login prompt (a board "
+                           "that logs in by itself, with autonomy, never shows one); "
                            "not handing it over")
+        if NETOFF_MARK in seen:
+            raise RpcError("this board's network is switched off ('network off'), so it is "
+                           "not reachable through the network, this gateway included. "
+                           "'sudo network on' at the board's USB console.")
         status.write("RPCortex board {} (USB, through this computer). "
                      "Log in to the board. Ctrl+] leaves.\r\n".format(
                          os.path.basename(path).split("_")[-1].replace("-if00", "")))
