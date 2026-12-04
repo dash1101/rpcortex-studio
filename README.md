@@ -271,6 +271,7 @@ Ctrl+C.
 | `ports` | `rpc ports` lists RPCortex devices and any BOOTSEL drive. |
 | `info` | `rpc info` shows the firmware, board, account, memory and storage. |
 | `term` (or `shell`) | `rpc term` is an interactive terminal on the console. Ctrl+] quits. |
+| `ssh` | `rpc ssh root@192.168.1.40` is the system's `ssh`, which logs back in by itself when the board restarts (`reboot`, `update`): the board ends the session saying so, and this waits for it to come back. Arguments after the target go to `ssh` (`rpc ssh root@board -p 2222`). |
 | `exec` | `rpc exec "ls /home ; df"` runs a line through the device's shell. `--timeout 10` sends Ctrl+C after ten seconds. |
 | `ls` | `rpc ls /home/root` |
 | `stat` | `rpc stat /os/registry.cfg` |

@@ -16,6 +16,7 @@ from . import backup as _backup
 from . import bridge as _bridge
 from . import flash as _flash
 from . import gateway as _gateway
+from . import sshre as _sshre
 from . import repo as _repo
 from . import term as _term
 from . import transport
@@ -253,6 +254,11 @@ def cmd_info(ctx, a):
         out("{:<10}{} KB free of {} KB{}".format("storage", free, total,
             " ({}% used)".format(used) if used is not None else ""))
     return 0
+
+
+def cmd_ssh(ctx, a):
+    """An SSH login that follows the board through a restart (sshre.py)."""
+    return _sshre.run(a.target, a.ssh_args, wait=a.wait)
 
 
 def cmd_gateway(ctx, a):
@@ -871,6 +877,15 @@ def build_parser():
     p.add_argument("board", nargs="?", default=None,
                    help="the board's serial number or a piece of it, or its port "
                         "(the only board attached when left out)")
+
+    p = add("ssh", cmd_ssh,
+            "log in to a board over SSH, and back in by itself when it restarts "
+            "(reboot, update); everything else is the system's ssh", parent=no_port)
+    p.add_argument("target", help="user@board, or a Host from ~/.ssh/config")
+    p.add_argument("ssh_args", nargs=argparse.REMAINDER,
+                   help="more arguments for ssh, e.g. -p 2222 (after the target)")
+    p.add_argument("--wait", type=float, default=120,
+                   help="how long to wait for a restarting board, in seconds (default 120)")
 
     p = add("exec", cmd_exec, "run a command line and exit with its status")
     p.add_argument("command", nargs="+", help="the command line (quote it to keep ; | > for the device)")
