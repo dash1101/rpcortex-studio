@@ -4,7 +4,9 @@
 // the *.test.js files: it needs a board with the link on, a credential for it, and
 // a Bluetooth adapter.
 //
-//   deno run --allow-run=gdbus,busctl,bluetoothctl --allow-read web/test/ble-e2e.js <AA:BB:CC:DD:EE:FF> <cred.json>
+//   deno run --allow-run=gdbus,busctl,bluetoothctl --allow-read --allow-env=BLE_E2E_USER web/test/ble-e2e.js <AA:BB:CC:DD:EE:FF> <cred.json>
+//
+// BLE_E2E_USER names the account the credential was paired as (dash when unset).
 //
 // cred.json is {"id": hex, "secret": hex}, as BTPAIR gave them (LINK.md). It checks:
 // a wrong secret is refused (REFUSED 1) and the board sends nothing else; the
@@ -189,7 +191,10 @@ async function session() {
   const send = async (line) => write(s.c.rx, await ch.seal(enc.encode(line + "\n")), s.c.mtu);
 
   const hello = await readFrame();
-  check(hello && hello.startsWith("HELLO ") && /user=dash/.test(hello) && /ble=1/.test(hello), "link mode's HELLO, as dash: " + (hello || "").slice(0, 60));
+  // The account the credential was paired as: BLE_E2E_USER, dash when unset.
+  const asUser = Deno.env.get("BLE_E2E_USER") || "dash";
+  check(hello && hello.startsWith("HELLO ") && hello.includes(" user=" + asUser + " ") && /ble=1/.test(hello),
+        "link mode's HELLO, as " + asUser + ": " + (hello || "").slice(0, 60));
   await send("EXEC ver");
   let out = "", fin = null;
   for (;;) { const f = await readFrame(); if (!f) break; if (f.startsWith("OUT ")) out += atob(f.slice(4)); else { fin = f; break; } }
