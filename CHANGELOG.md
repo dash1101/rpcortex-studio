@@ -23,6 +23,10 @@
 - **Logging in is a popup now.** Studio connects first, and asks for an account only if the board is at its login prompt. Leave it empty, or choose Continue as guest, and Studio logs in as guest, which needs no password and cannot use sudo. A wrong password brings the popup back saying why. Home says who is signed in, with Log in (from guest) or Change account. A board that restarts is logged back in with the same account, and sudo uses the password already typed for that account instead of asking again. The account fields that sat on the Connect tab are gone.
 - The browser tool's tab icon is the RPCortex mark, like the desktop app and Orbit.
 
+### Fixed
+
+- The Android app said a Pico W or Pico 2 W had no Wi-Fi of its own, and offered no Wi-Fi pairing or update over the air, on firmware 2.0.747 and later: it went by the network bridge, which those images offer too now. It goes by the board.
+
 ## v1.5.2, 2026-11-27
 
 ### Fixed

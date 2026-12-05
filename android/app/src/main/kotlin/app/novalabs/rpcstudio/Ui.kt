@@ -442,7 +442,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
             Kv("board", h["board"] ?: "-")
             Kv("account", h["user"] ?: "-")
             Kv("link", (if (s.viaWifi != null) "Wi-Fi (SSH), " else "USB, ") + "protocol ${h["proto"] ?: "1"}" +
-                       if (h["bridge"] == "1") ", no network of its own" else "")
+                       if (!hasWifi(h)) ", no network of its own" else "")
         }
         if (s.viaWifi == null) PairBox(s)
         LegendBox("health") {
@@ -475,12 +475,18 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
                                 danger = true, onYes = { s.reboot(); confirmRestart = false }, onNo = { confirmRestart = false })
 }
 
+/** Whether the board has a radio of its own. Not `bridge=1`: since firmware 2.0.747 the
+ *  images with Wi-Fi offer the computer's network bridge too, so only the board says it
+ *  (a Pico and a Pico 2 have none; older firmware without a board name falls back). */
+private fun hasWifi(h: Map<String, String>): Boolean =
+    h["board"]?.let { it !in setOf("pico", "pico2") } ?: (h["bridge"] != "1")
+
 /** On a USB connection: pair this board for Wi-Fi, or say it is paired. */
 @Composable private fun PairBox(s: Session) {
     val p = LocalPalette.current
     LaunchedEffect(Unit) { if (s.pairedFingerprint == null) s.readFingerprint() }
     val known = s.isPaired()
-    val wifi = s.hello["bridge"] != "1"
+    val wifi = hasWifi(s.hello)
     LegendBox("wi-fi") {
         if (!wifi) {
             Note("This board has no Wi-Fi of its own, so it connects over USB only.")
@@ -646,7 +652,7 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
             rel?.let { Kv("size", Session.human(it.size)) }
         }
         LegendBox("over the air") {
-            Note(if (s.hello["bridge"] == "1")
+            Note(if (!hasWifi(s.hello))
                   "This image has no Wi-Fi of its own. Updating it over the air needs the computer tool for now " +
                   "(it lends the board its connection)."
               else "The board downloads the release over its own Wi-Fi, checks it, writes it and restarts. Its files " +
@@ -654,7 +660,7 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TuiButton(if (update) "update over the air" else "reinstall over the air", kind = if (update) Kind.GO else Kind.NORMAL,
-                    enabled = rel != null && s.hello["bridge"] != "1") { confirm = true }
+                    enabled = rel != null && hasWifi(s.hello)) { confirm = true }
                 TuiButton("check again") { s.checkFirmware() }
             }
         }
