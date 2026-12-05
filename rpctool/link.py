@@ -18,7 +18,7 @@ try:
 except ImportError:  # pragma: no cover
     from urllib import unquote
 
-from .errors import (DeviceTimeout, DigestMismatch, LinkError, ProtocolError,
+from .errors import (DeviceGone, DeviceTimeout, DigestMismatch, LinkError, ProtocolError,
                      RpcError)
 from .transport import strip_ansi
 
@@ -148,6 +148,13 @@ class FrameReader(object):
         return line
 
     def _noise(self, line):
+        # A board on a USB-serial chip (an ESP32's CH343 or CP210x) restarts
+        # without the port going away, so a restart is seen only in what it
+        # prints: the chip's boot ROM speaks first, often after a stray byte
+        # from the reset itself. Over the Pico's own USB the port vanishes
+        # instead and the transport raises the same error.
+        if b"ESP-ROM:" in line:
+            raise DeviceGone("the board restarted")
         if self.on_noise and line.strip(b"\r"):
             self.on_noise(_noise_text(line))
 
@@ -277,6 +284,13 @@ class LinkClient(object):
         device back to waiting for a request before passing the error on."""
         try:
             return fn()
+        except DeviceGone:
+            # Nothing to put back: the board restarted or went away, and what is
+            # on the line now is its boot, not an answer (writing a Ctrl+C and a
+            # HELLO into it typed them at the login prompt).
+            self.busy = None
+            self.dropped = True
+            raise
         except BaseException:
             if self.busy:
                 kind, self.busy = self.busy, None

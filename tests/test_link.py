@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: F401  (sets the import path)
 from mockdev import CHUNK, MockDevice
-from rpctool.errors import DeviceTimeout, DigestMismatch, LinkError, RpcError
+from rpctool.errors import DeviceGone, DeviceTimeout, DigestMismatch, LinkError, RpcError
 from rpctool.link import FrameReader
 
 UNICODE = "/home/root/naïve file ☃.txt"
@@ -328,6 +328,20 @@ class TestFrameReader(unittest.TestCase):
         f = r.next_frame(0.05)
         self.assertEqual((f.type, f.error().code), ("ERR", "nofile"))
         self.assertEqual(noise, ["[:] svc says hi", "half a line"])
+
+
+    def test_esp32_boot_rom_is_a_restart(self):
+        # Over a USB-serial chip the port stays; the ROM's first line is the sign.
+        class T(object):
+            name = "t"
+
+            def read(self, timeout):
+                return (b"\x1b[0m[:] Rebooting system...\r\n\xff ESP-ROM:esp32s3-20210327\r\n"
+                        b"Build:Mar 27 2021\r\n")
+
+        r = FrameReader(T(), [].append)
+        with self.assertRaises(DeviceGone):
+            r.next_frame(0.2)
 
 
 class TestLinkClientAlone(unittest.TestCase):
