@@ -84,10 +84,15 @@ jobs:
         run: |
           mkdir -p dist
           b=desktop/src-tauri/target/release/bundle
-          for f in "$b"/deb/*.deb;           do [ -f "$f" ] && cp "$f" dist/rpc-studio-desktop-linux-x64.deb; done
-          for f in "$b"/appimage/*.AppImage; do [ -f "$f" ] && cp "$f" dist/rpc-studio-desktop-linux-x64.AppImage; done
-          for f in "$b"/nsis/*.exe;          do [ -f "$f" ] && cp "$f" dist/rpc-studio-desktop-windows-x64-setup.exe; done
-          for f in "$b"/dmg/*.dmg;           do [ -f "$f" ] && cp "$f" dist/rpc-studio-desktop-macos-arm64.dmg; done
+          # The installers, and portable copies Orbit installs without running an
+          # installer: the AppImage on Linux, the program itself on Windows (WebView2
+          # comes with Windows 10 and 11), the .app in a tar on a Mac.
+          for f in "$b"/deb/*.deb;           do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-linux-x64.deb; done
+          for f in "$b"/appimage/*.AppImage; do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-linux-x64.AppImage; done
+          for f in "$b"/nsis/*.exe;          do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-windows-x64-setup.exe; done
+          for f in "$b"/dmg/*.dmg;           do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-macos-arm64.dmg; done
+          for f in desktop/src-tauri/target/release/rpc-studio.exe; do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-windows-x64.exe; done
+          for a in "$b"/macos/*.app;         do [ -d "$a" ] && tar -czf dist/rpcortex-studio-desktop-macos-arm64.tar.gz -C "$b/macos" "$(basename "$a")"; done
           ls -l dist
           [ -n "$(ls dist)" ] || { echo "no installer was built"; exit 1; }
       - uses: actions/upload-artifact@v4

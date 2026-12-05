@@ -107,7 +107,11 @@ export function homePane(ctx) {
         el("div", { class: "home-os" }, hello.os ? `${hello.os}${hello.build ? " · build " + hello.build : ""}` : ""),
         el("div", { class: "home-meta" }, [hello.user && `signed in as ${hello.user}`, f.uptime && `up ${f.uptime}`,
                                            f.network && (f.network === "offline" ? "offline" : `on ${f.network}`)]
-          .filter(Boolean).join("  ·  "))),
+          .filter(Boolean).join("  ·  ")),
+        hello.user && ctx.changeAccount ? el("button", { class: "link-btn", type: "button",
+          title: hello.user === "guest" ? "Log in with an account that can use sudo" : "Log out and log in as someone else",
+          onclick: () => ctx.changeAccount().catch(ctx.toastError) },
+          hello.user === "guest" ? "Log in" : "Change account") : null),
       el("div", { class: "home-gauges" }, gauge("Memory", f.memory), gauge("Storage", f.disk)));
   }
 

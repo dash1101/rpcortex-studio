@@ -36,6 +36,7 @@ const S = {
   fw: null,           // the Firmware pane (updates.js)
   pk: null,           // the Packages pane (pkgs.js)
   home: null,         // the Home pane (home.js)
+  cred: null,         // {user, password} the board last accepted, kept while the page is open
   tb: null,           // the network bridge on this port (link.js TermBridge)
 };
 
@@ -193,11 +194,7 @@ async function doSwitch(target) {
     S.line.setSink(null);
     S.line.discard();
     try {
-      const user = $("#login-user").value.trim() || undefined;
-      const r = await enterLink(S.line, {
-        user, onNoise: noise, bridge: S.tb ? S.tb.bridge : undefined,
-        password: async () => $("#login-pass").value || (await ask({ title: `Password for ${user}`, input: "", ok: "Log in", secret: true })),
-      });
+      const r = await enterLink(S.line, { credentials, onNoise: noise, bridge: S.tb ? S.tb.bridge : undefined });
       if (r.mode === "legacy") {
         S.line.setSink(termWrite);
         setMode("legacy");
@@ -231,7 +228,7 @@ function adoptLink(link) {
   S.link = link;
   // sudo (firmware with link protocol 2): installing a package or changing
   // /os or /etc asks for the account's password once, and again if wrong.
-  S.link.sudoPassword = (who, wrong) => ask({
+  S.link.sudoPassword = (who, wrong) => (!wrong && S.cred && S.cred.user === who && S.cred.password) ? Promise.resolve(S.cred.password) : ask({
     title: wrong ? `Wrong password. Password for ${who}` : `Password for ${who}`,
     body: "This needs sudo on the device. It counts for a few minutes." +
           (DEMO ? " (The demo device's password is demo.)" : ""),
@@ -245,6 +242,54 @@ function adoptLink(link) {
 }
 
 const needLink = () => switchTo("link");
+
+// The board is at its login prompt: ask for an account, in a popup. Closing it,
+// or leaving the account empty, logs in as guest (no password, no sudo).
+// `why` is what went wrong with the last try, shown above the fields.
+function askLogin(why) {
+  const d = $("#login");
+  const user = $("#login-user"), pass = $("#login-pass"), err = $("#login-error");
+  err.hidden = !why;
+  err.textContent = why || "";
+  user.value = (S.cred && S.cred.user !== "guest" && S.cred.user) || user.value || "";
+  pass.value = "";
+  return new Promise((resolve) => {
+    const enter = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); d.close("ok"); } };
+    user.addEventListener("keydown", enter);
+    pass.addEventListener("keydown", enter);
+    d.addEventListener("close", () => {
+      user.removeEventListener("keydown", enter);
+      pass.removeEventListener("keydown", enter);
+      const name = user.value.trim(), pw = pass.value;
+      pass.value = "";
+      resolve(d.returnValue === "ok" && name ? { user: name, password: pw } : { user: "guest", password: "" });
+    }, { once: true });
+    d.returnValue = "";
+    d.showModal();
+    user.focus();
+    user.select();
+  });
+}
+
+// For enterLink: the account the board accepted before (after a restart it asks
+// for a login again), else the popup; after a refusal, always the popup.
+async function credentials(why) {
+  if (S.cred && !why) return S.cred;
+  S.cred = await askLogin(why);
+  return S.cred;
+}
+
+// Home's "Change account": back to the board's login prompt, then the popup.
+async function changeAccount() {
+  if (!S.line || S.ble) throw new RpcError("Changing account needs the cable: over Bluetooth the board keeps the account it was paired as.");
+  await switchTo("terminal");
+  const bytes = new TextEncoder().encode("logout\r");
+  await (S.tb ? S.tb.key(bytes) : S.line.write(bytes));
+  await sleep(600);
+  S.cred = null;
+  if (S.pane === "home") await showPane("home");
+  else await needLink();
+}
 
 // --- connecting ------------------------------------------------------------------
 
@@ -312,6 +357,7 @@ async function disconnect() {
   S.ble = false;
   S.line = null;
   S.link = null;
+  S.cred = null;      // the next board may have other accounts
   await line.close();
   setMode("off");
   $("#connect-status").textContent = "Disconnected. The device is back at its own prompt.";
@@ -873,7 +919,7 @@ async function start() {
   S.fw = firmwarePane(ctx);
   S.pk = packagesPane(ctx);
   S.home = homePane(Object.assign({}, ctx, {
-    showPane, runInTerminal,
+    showPane, runInTerminal, changeAccount,
     toastError: (e) => toast(explain(e), true),
   }));
 

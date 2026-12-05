@@ -139,6 +139,49 @@ test("login prompt: nothing typed without an account, then a real login", async 
   await r.link.bye(); dev.stop();
 });
 
+test("login popup: asked only at the prompt, again after a refusal, guest needs no password", async () => {
+  // Already logged in: nothing is asked.
+  let asked = [];
+  const ask = (answers) => async (why) => { asked.push(why); return answers.shift(); };
+  const dev0 = new MockDevice({}).start();
+  const r0 = await enterLink(dev0.stream(), { timing: FAST, credentials: ask([{ user: "root", password: "rootpw" }]) });
+  eq([r0.mode, asked.length], ["link", 0]);
+  await r0.link.bye(); dev0.stop();
+
+  // A wrong password, then an account that is not there, then the right one.
+  asked = [];
+  const dev = new MockDevice({ login: true }).start();
+  const r = await enterLink(dev.stream(), { timing: FAST, credentials: ask([
+    { user: "root", password: "nope" }, { user: "nobody", password: "" }, { user: "root", password: "rootpw" }]) });
+  eq([r.mode, r.link.hello.user], ["link", "root"]);
+  eq(asked.length, 3);
+  eq(asked[0], null);
+  ok(/refused the password/.test(asked[1]), "said why: " + asked[1]);
+  ok(/no account called 'nobody'/.test(asked[2]), "said why: " + asked[2]);
+  await r.link.bye(); dev.stop();
+
+  // Guest: no password asked for or typed.
+  const dev2 = new MockDevice({ login: true }).start();
+  const r2 = await enterLink(dev2.stream(), { timing: FAST, credentials: async () => ({ user: "guest", password: "" }) });
+  eq([r2.mode, r2.link.hello.user], ["link", "guest"]);
+  eq(dev2.loginTyped, ["guest"]);
+  await r2.link.bye(); dev2.stop();
+
+  // Giving up stops at once, with the board still at its prompt.
+  const dev3 = new MockDevice({ login: true }).start();
+  await rejects(enterLink(dev3.stream(), { timing: FAST, credentials: async () => null }), LoginRequired, "gave up");
+  eq(dev3.loginTyped, []);
+  dev3.stop();
+});
+
+test("an account that needs a password, given none, leaves the board at its Username prompt", async () => {
+  const dev = new MockDevice({ login: true }).start();
+  await rejects(enterLink(dev.stream(), { timing: FAST, user: "root", password: "" }), LoginRequired, "no password");
+  const r = await enterLink(dev.stream(), { timing: FAST, user: "guest" });
+  eq([r.mode, r.link.hello.user], ["link", "guest"]);
+  await r.link.bye(); dev.stop();
+});
+
 test("installing a package file asks for sudo once, and tries again when wrong", async () => {
   const { dev, link } = await connected();
   eq(link.proto, 2);

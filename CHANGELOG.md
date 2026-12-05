@@ -10,9 +10,17 @@
 
 ### New
 
+- **RPC Studio for the desktop**: the browser tool in a window of its own, on Windows, macOS and Linux, using the computer's serial ports directly (no Chrome needed). Installers for each system come with every release, and portable copies that Orbit installs.
+- **Bluetooth, in the browser tool**: pair a Pico W or Pico 2 W once over the cable, then connect to it without one (Chrome and Edge, which have Web Bluetooth). The link is encrypted end to end, and only a paired browser can open it.
+- `rpc gateway`: a board plugged into a computer, offered as an SSH login on that computer, for a board with no network of its own.
 - **Home**, in the browser tool and the desktop app: the board at a glance and a launcher. The board, its firmware, uptime and network, gauges for memory and storage, then large tiles for everything Studio does, then a tile for every app on the board that opens it in the Terminal. It is where Studio starts and where it goes once a board connects; the tabs are all still there.
 - `rpc ssh`: an SSH login that logs back in by itself when the board restarts.
 - `rpc esp info | backup | flash`, and `rpc flash` and `rpc ports` know ESP32 boards (through esptool), backing a board up before anything is written to it.
+
+### Improved
+
+- **Logging in is a popup now.** Studio connects first, and asks for an account only if the board is at its login prompt. Leave it empty, or choose Continue as guest, and Studio logs in as guest, which needs no password and cannot use sudo. A wrong password brings the popup back saying why. Home says who is signed in, with Log in (from guest) or Change account. A board that restarts is logged back in with the same account, and sudo uses the password already typed for that account instead of asking again. The account fields that sat on the Connect tab are gone.
+- The browser tool's tab icon is the RPCortex mark, like the desktop app and Orbit.
 
 ## v1.5.2, 2026-11-27
 

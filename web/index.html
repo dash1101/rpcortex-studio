@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="css/themes.css">
 <link rel="stylesheet" href="css/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314b8a6'/%3E%3Cpath d='M4 5l3 3-3 3M8 11h4' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
 </head>
 <body data-mode="off">
 <header class="top">
@@ -71,15 +71,6 @@
         <ul class="ble-list" id="ble-list"></ul>
         <div class="row"><button id="btn-ble">Connect over Bluetooth</button></div>
       </div>
-
-      <details class="block" id="login-box">
-        <summary>If the device asks for a login</summary>
-        <p class="hint">Used only when the device is at its login prompt. The password is typed into the device and kept nowhere else.</p>
-        <div class="fields">
-          <label>Account <input id="login-user" autocomplete="username" spellcheck="false" placeholder="root"></label>
-          <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
-        </div>
-      </details>
 
       <div class="block">
         <h2>Two ways of talking to the device</h2>
@@ -293,6 +284,23 @@
     <div class="row end">
       <button value="cancel" formnovalidate>Cancel</button>
       <button value="ok" class="primary" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="login" aria-labelledby="login-title">
+  <form method="dialog" id="login-form">
+    <h2 id="login-title">Log in to the board</h2>
+    <p class="hint" id="login-why">The board is at its login prompt. Without an account Studio logs in as <strong>guest</strong>, which needs no password and cannot use sudo.</p>
+    <p class="login-error" id="login-error" role="alert" hidden></p>
+    <div class="fields">
+      <label>Account <input id="login-user" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="guest"></label>
+      <label>Password <input id="login-pass" type="password" autocomplete="current-password" placeholder="none for guest"></label>
+    </div>
+    <p class="hint">The password is typed into the board and kept only while this page is open.</p>
+    <div class="row end">
+      <button value="guest" formnovalidate id="login-guest">Continue as guest</button>
+      <button value="ok" class="primary" id="login-ok">Log in</button>
     </div>
   </form>
 </dialog>

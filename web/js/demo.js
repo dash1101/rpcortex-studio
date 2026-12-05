@@ -84,7 +84,9 @@ class DemoPort {
 let shared = null;
 function sharedDevice() {
   if (shared && !shared.gone) return shared;
-  shared = new MockDevice({ noise: 0.03, manifest: FALLBACK, updateDelay: 4000, proto: 4, ble: true }).start();
+  // ?demo&login starts it at its login prompt (root's password is demo).
+  const login = new URLSearchParams(location.search).has("login");
+  shared = new MockDevice({ noise: 0.03, manifest: FALLBACK, updateDelay: 4000, proto: 4, ble: true, login }).start();
   return shared;
 }
 

@@ -638,14 +638,20 @@ async function typeLine(stream, text) {
 
 async function login(stream, user, password, t) {
   if (!user) {
-    throw new LoginRequired("The device is at a login prompt. Enter an account on the Connect tab, or log in from the Terminal.");
+    throw new LoginRequired("The device is at a login prompt. Log in from the Terminal, or connect again to be asked for an account.");
   }
   await typeLine(stream, user);
   const i = await waitFor(stream, [/not found/, /Password[^\n]*$/m, /Welcome|No password required/], 5000);
   if (i === 0) throw new RpcError(`The device has no account called '${user}'.`);
   if (i === 1) {
     const pw = typeof password === "function" ? await password(user) : password;
-    if (!pw) throw new LoginRequired(`The account '${user}' needs a password.`);
+    if (!pw) {
+      // An empty line is a refused attempt, which puts the board back at its
+      // Username prompt instead of leaving it waiting for a password.
+      await typeLine(stream, "");
+      await collect(stream, t.settle);
+      throw new LoginRequired(`The account '${user}' needs a password.`);
+    }
     await typeLine(stream, pw);
     const j = await waitFor(stream, [/Incorrect password|Too many/, /Welcome/], 12000);
     if (j !== 1) throw new RpcError(`The device refused the password for '${user}'.`);
@@ -692,9 +698,11 @@ function indexOfSeq(hay, needle) {
 
 // From whatever the console is doing to link mode. Resolves to
 // { mode: "link", link } or, on firmware older than link mode, { mode: "legacy" }
-// with the device left at its prompt. `password` may be a function that asks.
-export async function enterLink(stream, { user, password, timing, onNoise, bridge } = {}) {
-  const r = await enterLinkMode(stream, { user, password, timing, onNoise });
+// with the device left at its prompt. `password` may be a function that asks;
+// `credentials` (see loginAt) asks for the account as well, only if the board
+// is at its login prompt.
+export async function enterLink(stream, { user, password, credentials, timing, onNoise, bridge } = {}) {
+  const r = await enterLinkMode(stream, { user, password, credentials, timing, onNoise });
   if (r.mode === "link" && bridge) {
     r.link.bridge = bridge;
     try { await r.link.bridgeOn(); } catch (e) { /* the commands still run, without a network */ }
@@ -712,8 +720,26 @@ export async function adoptRemoteLink(stream, { timing, onNoise } = {}) {
   return r.link;
 }
 
-async function enterLinkMode(stream, { user, password, timing, onNoise } = {}) {
+// At the login prompt with a `credentials` callback: ask it for an account, and
+// again (with what went wrong) after a refusal. It returns { user, password }, or
+// null to give up. Without one, the fixed `user` and `password` are used.
+async function loginAt(stream, opts, t, said) {
+  if (!opts.credentials) return login(stream, opts.user, opts.password, t);
+  const c = await opts.credentials(said.why || null);
+  if (!c || !c.user) throw new LoginRequired("Nobody logged in.");
+  try {
+    await login(stream, c.user, c.password || "", t);
+    said.why = null;
+  } catch (e) {
+    // Refused: the board is back at its Username prompt, and the next turn asks again.
+    said.why = e.message;
+  }
+}
+
+async function enterLinkMode(stream, { user, password, credentials, timing, onNoise } = {}) {
   const t = { ...Timing, ...(timing || {}) };
+  const opts = { user, password, credentials };
+  const said = { why: null };
   if (stream.discard) stream.discard();
   for (let attempt = 0; attempt < 4; attempt++) {
     await stream.write(new Uint8Array([3]));
@@ -729,7 +755,7 @@ async function enterLinkMode(stream, { user, password, timing, onNoise } = {}) {
     if (state === "password") {
       throw new LoginRequired("The device is waiting for a password that something else started. Finish or abandon that login in the Terminal.");
     }
-    if (state === "login") { await login(stream, user, password, t); continue; }
+    if (state === "login") { await loginAt(stream, opts, t, said); continue; }
     if (state === "link") {
       const link = new LinkClient(stream, { onNoise, timing: t });
       if (await link.resync()) return { mode: "link", link };
@@ -739,8 +765,9 @@ async function enterLinkMode(stream, { user, password, timing, onNoise } = {}) {
     const r = await awaitHello(stream, t, onNoise);
     if (r.what === "hello") return { mode: "link", link: r.link };
     if (r.what === "old") return { mode: "legacy" };
-    if (r.what === "login") await login(stream, user, password, t);
+    if (r.what === "login") await loginAt(stream, opts, t, said);
   }
+  if (said.why) throw new RpcError(said.why);
   throw new RpcError("The device did not answer. Check it is running and that nothing else has the port open. A board with firmware v2.0.69x or later shows two ports: choose the console (the first, \"RPCortex Console\"), not \"RPCortex Network\", which only rpc bridge uses.");
 }
 

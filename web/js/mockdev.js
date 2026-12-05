@@ -448,6 +448,7 @@ export class MockDevice {
     switch (a[0]) {
       case "echo": this.out(a.slice(1).join(" ") + "\n"); return 0;
       case "whoami": this.out(this.user + "\n"); return 0;
+      case "logout": case "exit": this.ok(`Goodbye, ${this.user}.`); this.user = null; this.cwd = "/"; return 0;
       case "fail": this.err("it failed"); return 0;
       case "cd": { const p = r(a[1] || "/"); if (!dirs.has(p)) { this.err(`No such directory: ${p}`); return 1; } this.cwd = p; return 0; }
       case "cat": { const p = r(a[1] || ""); if (!fs.has(p)) { this.err(`No such file: ${p}`); return 1; } this.out(fs.get(p)); return 0; }

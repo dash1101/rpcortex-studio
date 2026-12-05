@@ -57,8 +57,8 @@ own web view, so the program is a few megabytes). The web views have no Web Seri
 so the app gives the page the computer's serial ports through
 `web/js/tauriserial.js`, in Web Serial's shape: the page above it is the same file
 in both places. Each release has an installer per system:
-`rpc-studio-desktop-linux-x64.deb` and `.AppImage`,
-`rpc-studio-desktop-windows-x64-setup.exe` and `rpc-studio-desktop-macos-arm64.dmg`.
+`rpcortex-studio-desktop-linux-x64.deb` and `.AppImage`,
+`rpcortex-studio-desktop-windows-x64-setup.exe` and `rpcortex-studio-desktop-macos-arm64.dmg`.
 They are not signed with a platform certificate yet, so Windows and macOS ask once
 before the first run. On Linux the account needs to be in the `dialout` group (or
 `uucp`, by distribution) to open a serial port, as with any serial program.
