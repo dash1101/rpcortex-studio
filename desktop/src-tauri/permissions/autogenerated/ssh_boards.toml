@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ssh-boards"
+description = "Enables the ssh_boards command without any pre-configured scope."
+commands.allow = ["ssh_boards"]
+
+[[permission]]
+identifier = "deny-ssh-boards"
+description = "Denies the ssh_boards command without any pre-configured scope."
+commands.deny = ["ssh_boards"]

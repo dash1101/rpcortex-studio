@@ -16,6 +16,7 @@
 - **Home**, in the browser tool and the desktop app: the board at a glance and a launcher. The board, its firmware, uptime and network, gauges for memory and storage, then large tiles for everything Studio does, then a tile for every app on the board that opens it in the Terminal. It is where Studio starts and where it goes once a board connects; the tabs are all still there.
 - `rpc ssh`: an SSH login that logs back in by itself when the board restarts.
 - `rpc esp info | backup | flash`, and `rpc flash` and `rpc ports` know ESP32 boards (through esptool), backing a board up before anything is written to it.
+- **Wi-Fi, in the desktop app**, the way the phone app does it. Pair a Pico W or Pico 2 W once over the cable (Device tab, **Pair this computer for Wi-Fi**), and from then on it connects over the network from the Connect tab, cable or not. The board takes this computer's SSH key for the signed-in account, and the app keeps the board's address and its SSH host key: anything else at that address is turned away before a byte is sent. No login is asked for, since the key signs in as the paired account. Files, Run, Packages and Device work over it, like Bluetooth. In a browser the Connect tab says plainly that Wi-Fi needs the desktop app or the phone app, since a browser cannot open an SSH connection.
 
 ### Improved
 

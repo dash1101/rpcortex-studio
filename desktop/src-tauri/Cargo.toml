@@ -20,6 +20,17 @@ tauri-plugin-dialog = "2"
 # USB vendor and product ids), so building needs no libudev headers.
 serialport = { version = "4", default-features = false }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Wi-Fi: link mode over SSH. russh is pure Rust; ring for its crypto instead of
+# the default aws-lc-rs, which is a much larger C build. Only the algorithms an
+# RPCortex board offers: curve25519 or ECDH P-256 key exchange, an ECDSA P-256
+# host key, AES-GCM or AES-CTR.
+russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa"] }
+rand = "0.10"
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [profile.release]
 opt-level = "s"

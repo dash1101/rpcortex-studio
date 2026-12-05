@@ -8,6 +8,13 @@ fn main() {
             "serial_write",
             "serial_signals",
             "serial_close",
+            "ssh_key",
+            "ssh_boards",
+            "ssh_remember",
+            "ssh_forget",
+            "ssh_open",
+            "ssh_write",
+            "ssh_close",
             "save_file",
         ]),
     ))

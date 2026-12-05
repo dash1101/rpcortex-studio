@@ -65,11 +65,18 @@
       </div>
       <p class="hint" id="connect-status">Plug the board in with a data cable, then choose it. It is listed as RPCortex, or as a Pico.</p>
 
-      <div class="block" id="ble-block" hidden>
+      <div class="block" id="nocable-block">
         <h2>Without a cable</h2>
-        <p class="hint" id="ble-hint">A Pico W or Pico 2 W with the Bluetooth link on (<code>sudo bt link on</code>) can be reached over Bluetooth, once this browser has been paired with it over the cable (the Device tab). The connection is encrypted end to end and only a paired browser can open it.</p>
-        <ul class="ble-list" id="ble-list"></ul>
-        <div class="row"><button id="btn-ble">Connect over Bluetooth</button></div>
+        <div id="wifi-part" hidden>
+          <p class="hint">A Pico W or Pico 2 W on the same Wi-Fi as this computer can be reached over SSH, once this computer has been paired with it over the cable (the Device tab). The board is known by its SSH host key, kept at pairing, and anything else at that address is turned away before a byte is sent.</p>
+          <ul class="ble-list wifi-list" id="wifi-list"></ul>
+        </div>
+        <p class="hint" id="wifi-browser" hidden>Wi-Fi needs RPC Studio for the desktop or the phone app: a browser cannot open an SSH connection.</p>
+        <div id="ble-block" hidden>
+          <p class="hint" id="ble-hint">A Pico W or Pico 2 W with the Bluetooth link on (<code>sudo bt link on</code>) can be reached over Bluetooth, once this browser has been paired with it over the cable (the Device tab). The connection is encrypted end to end and only a paired browser can open it.</p>
+          <ul class="ble-list" id="ble-list"></ul>
+          <div class="row"><button id="btn-ble">Connect over Bluetooth</button></div>
+        </div>
       </div>
 
       <div class="block">
@@ -268,6 +275,14 @@
         <div class="row">
           <button id="btn-ble-pair">Pair this browser</button>
           <button id="btn-ble-on" hidden>Turn the Bluetooth link on</button>
+        </div>
+      </div>
+      <div class="block" id="wifi-pair-block" hidden>
+        <h2>Wi-Fi</h2>
+        <p class="hint" id="wifi-pair-status">Pair this computer once, here over the cable, and it reaches this board over Wi-Fi from then on: the board takes this computer's SSH key for the signed-in account, and the app keeps the board's address and its SSH host key. The board needs to be on Wi-Fi, with its SSH server on (pairing turns it on, with sudo).</p>
+        <div class="row">
+          <button id="btn-wifi-pair">Pair this computer for Wi-Fi</button>
+          <button class="danger" id="btn-wifi-forget" hidden>Forget</button>
         </div>
       </div>
     </section>

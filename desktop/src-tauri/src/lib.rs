@@ -1,12 +1,15 @@
 //! RPC Studio for the desktop: the browser tool (../../web) in a window, with the
-//! computer's serial ports behind the same interface Web Serial gives a browser.
+//! computer's serial ports behind the same interface Web Serial gives a browser,
+//! and boards paired for Wi-Fi reached over SSH (ssh.rs).
 //!
-//! The page is local files only. It can call the six commands below and nothing
-//! else (build.rs lists them; capabilities/default.json grants them to the one
-//! window), and its content security policy (tauri.conf.json) lets it reach this
-//! app and the RPCortex release files, nothing more.
+//! The page is local files only. It can call the commands below and nothing else
+//! (build.rs lists them; capabilities/default.json grants them to the one window),
+//! and its content security policy (tauri.conf.json) lets it reach this app and the
+//! RPCortex release files, nothing more: the SSH connections are made here, not by
+//! the page.
 
 pub mod serial;
+pub mod ssh;
 
 use tauri::ipc::{InvokeBody, Request};
 use tauri_plugin_dialog::DialogExt;
@@ -44,15 +47,28 @@ async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option
 /// The app with its commands and state, before it runs: run() below, and the
 /// end-to-end check (examples/e2e.rs), start from the same one.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
+    builder_with(ssh::Wifi::default())
+}
+
+/// The same, with the Wi-Fi key and pairings kept where `wifi` says.
+pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(serial::Ports::default())
+        .manage(wifi)
         .invoke_handler(tauri::generate_handler![
             serial::serial_list,
             serial::serial_open,
             serial::serial_write,
             serial::serial_signals,
             serial::serial_close,
+            ssh::ssh_key,
+            ssh::ssh_boards,
+            ssh::ssh_remember,
+            ssh::ssh_forget,
+            ssh::ssh_open,
+            ssh::ssh_write,
+            ssh::ssh_close,
             save_file,
         ])
 }

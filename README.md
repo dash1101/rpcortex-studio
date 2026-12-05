@@ -56,27 +56,33 @@ Edge it uses Web Serial; the RPCortex site serves a copy
 own web view, so the program is a few megabytes). The web views have no Web Serial,
 so the app gives the page the computer's serial ports through
 `web/js/tauriserial.js`, in Web Serial's shape: the page above it is the same file
-in both places. Each release has an installer per system:
+in both places. The app also reaches a board over Wi-Fi, which a browser cannot
+([below](#without-a-cable)). Each release has an installer per system:
 `rpcortex-studio-desktop-linux-x64.deb` and `.AppImage`,
 `rpcortex-studio-desktop-windows-x64-setup.exe` and `rpcortex-studio-desktop-macos-arm64.dmg`.
 They are not signed with a platform certificate yet, so Windows and macOS ask once
 before the first run. On Linux the account needs to be in the `dialout` group (or
 `uucp`, by distribution) to open a serial port, as with any serial program.
 
-What the page is allowed is kept small. It can call six commands: list ports, open
-one, write, set DTR and RTS, close, and save a file through the system's Save
-dialog. A port can be opened only by a path the system lists as a serial port. The
-page's content security policy lets it load only its own files and reach only the
+What the page is allowed is kept small. It can call the serial commands (list ports,
+open one, write, set DTR and RTS, close), the Wi-Fi ones (this computer's public
+key, the paired boards, open one of them, write, close), and save a file through the
+system's Save dialog. A port can be opened only by a path the system lists as a
+serial port, and an SSH connection only to a board paired over the cable, by its
+pinned host key. The SSH connections are the app's, not the page's: the page's
+content security policy still lets it load only its own files and reach only the
 RPCortex release files (`raw.githubusercontent.com`); xterm.js ships inside it
 (`web/vendor/xterm`, the same files as the pinned CDN copy, checked against the same
-hashes). Nothing is stored but the theme.
+hashes). The app keeps the theme, and for Wi-Fi its SSH key and the paired boards
+in its data folder (`ssh_key`, readable by the account only, and
+`wifi-boards.json`); the private key never goes to the page.
 
 Building it needs Rust, Node (for the Tauri CLI) and, on Linux, the WebKitGTK 4.1
 development package:
 
 ```
 cd desktop/src-tauri
-cargo test                                   # the serial code, over a pseudo-terminal
+cargo test                                   # serial over a pseudo-terminal; SSH against a local sshd
 npx @tauri-apps/cli@2.12.6 dev               # run it
 npx @tauri-apps/cli@2.12.6 build             # an installer for this system
 ```
@@ -86,6 +92,12 @@ it is listed and answers, and `RPC_TEST_PORT=<its port> cargo run --example e2e`
 (under `xvfb-run` without a display) runs the real app against it: the page
 `web/test/desktop/e2e.html` enters link mode, sends and fetches 64 KB, loads the
 terminal, and checks the content policy and the port check refuse what they should.
+With `RPC_TEST_WIFI=1` as well, and the board on Wi-Fi, it runs
+`web/test/desktop/wifi-e2e.html` instead: pairs the board over that cable, connects
+over Wi-Fi, runs `ver`, sends and fetches 64 KB, checks that another host key and an
+unpaired board are refused, and takes the key off the board again. `RPC_TEST_KEEP=1`
+leaves it paired, for `RPC_TEST_UI=1`, which clicks through the Wi-Fi buttons in the
+real page.
 
 A release tag `vX.Y.Z` must match both `rpctool/__init__.py` (`__version__`) and
 `desktop/src-tauri/Cargo.toml` (`version`): the release checks each and stops if
@@ -94,7 +106,34 @@ either differs.
 Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
 `python3 tools/theme_css.py` writes `web/css/themes.css`.
 
-## Without a cable (Bluetooth)
+## Without a cable
+
+### Over Wi-Fi, in the desktop app
+
+The desktop app reaches a Pico W or Pico 2 W on the same network over SSH, the way
+the phone app does, on firmware v2.0.700 or later (LINK.md, "Over SSH", in the
+RPCortex repository).
+
+1. Connect over the cable, open the Device tab, and choose **Pair this computer for
+   Wi-Fi**. The board needs to be on Wi-Fi; pairing switches its SSH server on if it
+   is off (that needs sudo). The board takes this computer's SSH key for the
+   signed-in account (`~/.ssh/authorized_keys`), and the app keeps the board's
+   address, port and SSH host key.
+2. From then on, **Connect over Wi-Fi** on the Connect tab, cable or not. There is
+   no login to type: the key signs in as the paired account.
+
+The board is known by its host key, pinned at pairing over the cable: anything else
+at that address is turned away during the key exchange, before this computer's key
+is offered or a byte of the link is sent. Files, Run, Packages and Device work over
+it; the Terminal does not, since the board runs link mode only on that connection.
+**Change address** fixes the address if the board's changed; pairing again does too.
+**Forget** with the board on the cable takes this computer's key off it; otherwise
+the key stays there until it is removed from `~/.ssh/authorized_keys`.
+
+A browser cannot open an SSH connection, so the browser tool offers Bluetooth
+instead, and says so.
+
+### Over Bluetooth, in a browser
 
 The browser tool can reach a Pico W or Pico 2 W over Bluetooth, in Chrome, Edge and
 other Chromium browsers on Windows, macOS, ChromeOS and Android (on Linux, where the
@@ -116,7 +155,7 @@ on the Connect tab removes it from the browser. The hosted copy on rpc.novalabs.
 keeps its pairings under that site's address.
 
 The desktop app has no Bluetooth: the system web views it uses do not offer Web
-Bluetooth. `web/test/ble-e2e.js` drives the link from Linux with Deno and BlueZ.
+Bluetooth. It has Wi-Fi instead (above). `web/test/ble-e2e.js` drives the link from Linux with Deno and BlueZ.
 
 ## On Android
 
