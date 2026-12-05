@@ -17,6 +17,7 @@ from . import bridge as _bridge
 from . import flash as _flash
 from . import gateway as _gateway
 from . import sshre as _sshre
+from . import esp as _esp
 from . import repo as _repo
 from . import term as _term
 from . import transport
@@ -215,7 +216,10 @@ def cmd_ports(ctx, a):
     drives = _flash.find_drives()
     for d in drives:
         out("{:<16} BOOTSEL drive ({})".format(d, _flash.drive_chip(d) or "unknown chip"))
-    if not cands and not drives:
+    esps = _esp.list_ports()
+    for dev, _kind, what in esps:
+        out("{:<16} {}".format(dev, what))
+    if not cands and not drives and not esps:
         err("No RPCortex device found. Is it plugged in with a data cable?")
         return 1
     return 0
@@ -668,8 +672,54 @@ def _board_on(ctx):
         ctx.close()
 
 
+def _esp_port(a):
+    """The ESP32 to use: --port, or the one board that is (or may be) an ESP32."""
+    if getattr(a, "port", None):
+        return a.port
+    found = _esp.list_ports()
+    sure = [p for p in found if p[1] == "esp32"]
+    pool = sure or found
+    if len(pool) == 1:
+        return pool[0][0]
+    if not pool:
+        raise RpcError("no ESP32 board found. Plug it in with a data cable, or name it with --port.")
+    raise RpcError("more than one serial port could be an ESP32: {}. Name one with --port."
+                   .format(", ".join(p[0] for p in pool)))
+
+
+def cmd_esp(ctx, a):
+    """ESP32 boards (esp.py): info, backup, flash."""
+    port = _esp_port(a)
+    if a.action == "info":
+        info = _esp.identify(port)
+        for k in ("chip", "features", "flash", "crystal", "mac"):
+            if info.get(k):
+                out("{:<9}{}".format(k, info[k]))
+        b = _esp.has_backup(info)
+        out("{:<9}{}".format("backup", b or "none on this computer ('rpc esp backup')"))
+        return 0
+    if a.action == "backup":
+        dest = _esp.backup(port, dest=a.file)
+        out("Saved {}".format(dest))
+        return 0
+    if a.action == "flash":
+        if not a.file:
+            raise RpcError("rpc esp flash <image.bin>")
+        off = int(a.offset, 0) if a.offset else None
+        _esp.flash(port, a.file, offset=off, no_backup=a.no_backup)
+        out("Done. The board restarts into what was written.")
+        return 0
+    raise RpcError("rpc esp info | backup [file] | flash <image.bin>")
+
+
 def cmd_flash(ctx, a):
     data = _read_local(a.file)
+    # An ESP32 image (it starts with the ESP image magic, not a UF2 block): esptool.
+    if _esp.image_info(data) is not None:
+        off = int(a.offset, 0) if getattr(a, "offset", None) else None
+        _esp.flash(_esp_port(a), a.file, offset=off, no_backup=a.no_backup)
+        out("Done. The board restarts into what was written.")
+        return 0
     chip = _flash.uf2_chip(data)
     want = _flash.uf2_board(data)
     drive = a.drive
@@ -969,8 +1019,11 @@ def build_parser():
     add("log", _exec_simple("logdump"), "show the device's log (logdump)")
     add("ps", _exec_simple("ps"), "list the device's tasks")
 
-    p = add("flash", cmd_flash, "write a firmware .uf2 through the BOOTSEL drive (files are kept)")
-    p.add_argument("file", metavar="file.uf2")
+    p = add("flash", cmd_flash, "write firmware: a .uf2 through the BOOTSEL drive (files are "
+            "kept), or an ESP32 image through esptool (a backup of the board is taken first)")
+    p.add_argument("file", metavar="file.uf2|image.bin")
+    p.add_argument("--offset", default=None, help="ESP32: where the image goes (a whole-flash image goes at 0 by itself)")
+    p.add_argument("--no-backup", action="store_true", help="ESP32: write without backing the board up first")
     p.add_argument("--no-reset", action="store_true",
                    help="the board is already in BOOTSEL; do not reset it")
     p.add_argument("--drive", default=None, help="the BOOTSEL drive's mount point")
@@ -978,6 +1031,12 @@ def build_parser():
     p.add_argument("--force", action="store_true", help="write even if the chip or the board does not match")
     p.add_argument("--no-wait-port", action="store_true",
                    help="do not wait for the console to come back")
+
+    p = add("esp", cmd_esp, "ESP32 boards: info (chip, flash, PSRAM), backup of the whole flash, flash an image")
+    p.add_argument("action", choices=("info", "backup", "flash"))
+    p.add_argument("file", nargs="?", default=None, help="backup: where to save it; flash: the image")
+    p.add_argument("--offset", default=None, help="flash: where the image goes")
+    p.add_argument("--no-backup", action="store_true", help="flash: do not back the board up first")
 
     p = add("web", cmd_web, "serve the browser tool on localhost and open it", parent=no_port)
     p.add_argument("--port", dest="web_port", type=int, default=8765,
