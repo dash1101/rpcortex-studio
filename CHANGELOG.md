@@ -6,6 +6,14 @@
 
 
 
+## Unreleased
+
+### New
+
+- **Home**, in the browser tool and the desktop app: the board at a glance and a launcher. The board, its firmware, uptime and network, gauges for memory and storage, then large tiles for everything Studio does, then a tile for every app on the board that opens it in the Terminal. It is where Studio starts and where it goes once a board connects; the tabs are all still there.
+- `rpc ssh`: an SSH login that logs back in by itself when the board restarts.
+- `rpc esp info | backup | flash`, and `rpc flash` and `rpc ports` know ESP32 boards (through esptool), backing a board up before anything is written to it.
+
 ## v1.5.2, 2026-11-27
 
 ### Fixed

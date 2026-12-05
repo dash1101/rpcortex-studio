@@ -12,13 +12,14 @@ import { saveCred, listCreds, forgetCred } from "./blestore.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
+import { homePane } from "./home.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = new TextEncoder();
 const LINK_PANES = new Set(["files", "run", "packages", "device"]);
 // Panes with an error line of their own (`<pane>-error`), where a failure is
 // shown beside what it was about rather than in a toast.
-const ERROR_PANES = new Set(["files", "run", "packages", "firmware", "device"]);
+const ERROR_PANES = new Set(["home", "files", "run", "packages", "firmware", "device"]);
 const SYSTEM_DIRS = new Set(["/os", "/os/pkg", "/etc", "/home", "/tmp", "/usb"]);
 const DEMO = new URLSearchParams(location.search).has("demo");
 
@@ -29,11 +30,12 @@ const S = {
   mode: "off",        // off | terminal | switching | link | legacy
   link: null,
   term: null,
-  pane: "connect",
+  pane: "home",
   cwd: "/",
   runAbort: null,
   fw: null,           // the Firmware pane (updates.js)
   pk: null,           // the Packages pane (pkgs.js)
+  home: null,         // the Home pane (home.js)
   tb: null,           // the network bridge on this port (link.js TermBridge)
 };
 
@@ -272,7 +274,18 @@ async function openPort(port) {
   S.tb.offer().catch(() => {});
   $("#btn-reconnect").hidden = true;
   $("#connect-status").textContent = `Connected to ${portName()}.`;
-  if (LINK_PANES.has(S.pane)) await showPane(S.pane);
+  // Connected from the Connect pane (or Home's button): the board's home screen next.
+  if (S.pane === "connect" || S.pane === "home") await showPane("home");
+  else if (LINK_PANES.has(S.pane)) await showPane(S.pane);
+}
+
+// Open the Terminal and type a command into it, for Home's app tiles: the apps are
+// full-screen and interactive, so they belong in the terminal, not in Run.
+async function runInTerminal(cmd) {
+  await showPane("terminal");
+  if (!S.line || S.mode !== "terminal") throw new RpcError("The Terminal is not ready.");
+  const bytes = new TextEncoder().encode(cmd + "\r");
+  await (S.tb ? S.tb.key(bytes) : S.line.write(bytes));
 }
 
 async function choosePort() {
@@ -432,6 +445,7 @@ async function showPane(name) {
   for (const p of document.querySelectorAll(".pane")) p.hidden = p.id !== "pane-" + name;
   clearError(name);
   try {
+    if (name === "home") { await S.home.show(); return; }
     // These two show the release and the index with no device at all.
     if (name === "firmware" && !S.line) { await S.fw.show(); return; }
     if (name === "packages" && !S.line) { await S.pk.show(); return; }
@@ -774,7 +788,8 @@ async function connectBle() {
   startKeepalive(line);
   $("#btn-reconnect").hidden = true;
   $("#connect-status").textContent = `Connected to ${device.name || "the board"} over Bluetooth, as ${S.link.hello.user}.`;
-  if (S.pane !== "connect" && LINK_PANES.has(S.pane)) await showPane(S.pane);
+  if (S.pane === "connect" || S.pane === "home") await showPane("home");
+  else if (LINK_PANES.has(S.pane)) await showPane(S.pane);
 }
 
 function renderPair() {
@@ -857,6 +872,10 @@ async function start() {
   };
   S.fw = firmwarePane(ctx);
   S.pk = packagesPane(ctx);
+  S.home = homePane(Object.assign({}, ctx, {
+    showPane, runInTerminal,
+    toastError: (e) => toast(explain(e), true),
+  }));
 
   for (const b of document.querySelectorAll(".tabs button")) {
     b.tabIndex = b.getAttribute("aria-selected") === "true" ? 0 : -1;
@@ -921,6 +940,7 @@ async function start() {
   if (term.kind === "plain") $("#term-note").textContent = `A plain terminal is in use: xterm.js could not be loaded (${term.reason}).`;
   S.term = term;
   if (pending.length) { for (const b of pending) term.write(b); pending.length = 0; }
+  await showPane(S.pane);          // Home, drawn with or without a board
 }
 
 start().catch(fail);

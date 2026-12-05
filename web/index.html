@@ -28,7 +28,8 @@
 
 <div class="frame">
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button role="tab" id="tab-connect" data-pane="connect" aria-selected="true">Connect</button>
+    <button role="tab" id="tab-home" data-pane="home" aria-selected="true">Home</button>
+    <button role="tab" id="tab-connect" data-pane="connect">Connect</button>
     <button role="tab" id="tab-terminal" data-pane="terminal">Terminal</button>
     <button role="tab" id="tab-files" data-pane="files" data-link>Files</button>
     <button role="tab" id="tab-run" data-pane="run" data-link>Run</button>
@@ -38,8 +39,18 @@
   </nav>
 
   <main>
+    <!-- Home: the board at a glance, and a launcher (js/home.js) -->
+    <section class="pane" id="pane-home" role="tabpanel" aria-labelledby="tab-home">
+      <div class="pane-error" id="home-error" role="alert" hidden></div>
+      <div class="home-device" id="home-device"></div>
+      <h2 class="home-h">Studio</h2>
+      <div class="tiles" id="home-tools"></div>
+      <h2 class="home-h">On the board</h2>
+      <div class="tiles" id="home-apps"></div>
+    </section>
+
     <!-- Connect -->
-    <section class="pane" id="pane-connect" role="tabpanel" aria-labelledby="tab-connect">
+    <section class="pane" id="pane-connect" role="tabpanel" aria-labelledby="tab-connect" hidden>
       <h1>Connect</h1>
       <div class="notice" id="unsupported" hidden>
         <p><strong id="unsupported-why">This browser cannot open serial ports.</strong> The page talks to the device through Web Serial, which Chrome and Edge on a desktop computer offer, and only on a secure page (https, or http://localhost). Firefox and Safari do not have it, and neither does any phone or tablet browser.</p>
