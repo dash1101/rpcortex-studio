@@ -33,6 +33,7 @@ sys.exit(int(rc))
 '''
 
 
+@unittest.skipIf(os.name == "nt", "the stand-in ssh is a Python script, which Windows cannot run as a program")
 class Reconnect(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

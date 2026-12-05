@@ -287,11 +287,12 @@ mod tests {
     #[test]
     fn round_trip_over_a_pty() {
         let (mut dev, mut host) = serialport::TTYPort::pair().expect("pty pair");
-        // A pseudo-terminal on macOS starts with XON/XOFF on, and the data below
-        // holds 0x13, which stopped its output for good (CI hung for six hours).
-        // The ports the app opens have flow control off; so does this pair now.
-        dev.set_flow_control(serialport::FlowControl::None).unwrap();
-        host.set_flow_control(serialport::FlowControl::None).unwrap();
+        // A pseudo-terminal on macOS starts with XON/XOFF on, and 0x13 in the data
+        // stopped its output for good (CI hung for six hours). Flow control is
+        // turned off where the system allows it (macOS refuses on a pty: "Not a
+        // typewriter"), and the data below leaves out 0x11 and 0x13 either way.
+        let _ = dev.set_flow_control(serialport::FlowControl::None);
+        let _ = host.set_flow_control(serialport::FlowControl::None);
         dev.set_timeout(Duration::from_secs(2)).unwrap();
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let (etx, erx) = mpsc::channel::<String>();
@@ -299,7 +300,7 @@ mod tests {
 
         // Device to page, in more than one read's worth. Written from its own thread,
         // so a write that cannot finish fails the test below instead of hanging it.
-        let big: Vec<u8> = (0..40000u32).map(|i| (i % 251) as u8).collect();
+        let big: Vec<u8> = (0..40000u32).map(|i| (i % 251) as u8).filter(|b| *b != 0x11 && *b != 0x13).collect();
         let mut writer = dev.try_clone_native().unwrap();
         let data = big.clone();
         std::thread::spawn(move || { let _ = writer.write_all(&data); });
