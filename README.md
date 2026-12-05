@@ -68,8 +68,8 @@ What the page is allowed is kept small. It can call the serial commands (list po
 open one, write, set DTR and RTS, close), the Wi-Fi ones (this computer's public
 key, the paired boards, open one of them, write, close), and save a file through the
 system's Save dialog. A port can be opened only by a path the system lists as a
-serial port, and an SSH connection only to a board paired over the cable, by its
-pinned host key. The SSH connections are the app's, not the page's: the page's
+serial port, and an SSH connection only to a board in the app's paired list, and only
+once it has shown the host key pinned for it. The SSH connections are the app's, not the page's: the page's
 content security policy still lets it load only its own files and reach only the
 RPCortex release files (`raw.githubusercontent.com`); xterm.js ships inside it
 (`web/vendor/xterm`, the same files as the pinned CDN copy, checked against the same

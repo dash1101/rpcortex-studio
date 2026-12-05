@@ -379,8 +379,8 @@ pub async fn ssh_forget(app: tauri::AppHandle, wifi: tauri::State<'_, Wifi>, fin
 }
 
 /// Open link mode on a paired board, named by its host key and account: the address
-/// and port are the ones kept at pairing, so this computer's key is offered only to
-/// boards paired over the cable.
+/// and port are the ones kept with the pairing, so this computer's key is offered
+/// only to a board in the paired list, and only once it has shown the pinned host key.
 #[tauri::command]
 pub async fn ssh_open(
     app: tauri::AppHandle,

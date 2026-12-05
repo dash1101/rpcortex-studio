@@ -243,7 +243,9 @@ export class SshLine {
 
   async write(bytes) {
     if (this.closed) throw new RpcError(this.why || "the Wi-Fi connection is closed");
-    // Never 0x03 from the page's own doing here: on SSH it ends link mode.
+    // 0x03 goes only where link.js sends it, to stop a running EXEC: measured on a
+    // Pico 2 W (v2.0.782) over SSH, that ends the command (OK rc=1) and link mode
+    // carries on. Outside a command it would end link mode, and link.js never sends it then.
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     try {
       await this.core.invoke("ssh_write", b, { headers: { "x-conn": String(this.id) } });
