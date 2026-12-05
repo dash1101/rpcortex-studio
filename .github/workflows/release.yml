@@ -92,7 +92,7 @@ jobs:
           for f in "$b"/nsis/*.exe;          do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-windows-x64-setup.exe; done
           for f in "$b"/dmg/*.dmg;           do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-macos-arm64.dmg; done
           for f in desktop/src-tauri/target/release/rpc-studio.exe; do [ -f "$f" ] && cp "$f" dist/rpcortex-studio-desktop-windows-x64.exe; done
-          for a in "$b"/macos/*.app;         do [ -d "$a" ] && tar -czf dist/rpcortex-studio-desktop-macos-arm64.tar.gz -C "$b/macos" "$(basename "$a")"; done
+          for a in "$b"/macos/*.app;         do [ -d "$a" ] && COPYFILE_DISABLE=1 tar -czf dist/rpcortex-studio-desktop-macos-arm64.tar.gz -C "$b/macos" "$(basename "$a")"; done
           ls -l dist
           [ -n "$(ls dist)" ] || { echo "no installer was built"; exit 1; }
       - uses: actions/upload-artifact@v4
