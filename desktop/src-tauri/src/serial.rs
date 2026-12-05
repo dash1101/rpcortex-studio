@@ -283,7 +283,11 @@ mod tests {
     /// A pseudo-terminal pair stands in for a device: bytes written to one end
     /// arrive at the page's sink, the page's writes arrive at the other end, and
     /// closing stops the reader without reporting the port as lost.
-    #[cfg(unix)]
+    ///
+    /// Linux only. On macOS a pty pair from the serialport crate refuses to have
+    /// flow control set ("Not a typewriter") and the transfer below then stalls
+    /// (CI on macOS hung on it twice); the reader it tests is the same code there.
+    #[cfg(target_os = "linux")]
     #[test]
     fn round_trip_over_a_pty() {
         let (mut dev, mut host) = serialport::TTYPort::pair().expect("pty pair");
