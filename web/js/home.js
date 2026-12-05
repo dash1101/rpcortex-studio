@@ -80,13 +80,24 @@ export function homePane(ctx) {
     }
   }
 
-  function renderDevice(hello, facts) {
+  function renderDevice(hello, facts, why) {
     const card = $("#home-device");
     card.replaceChildren();
-    if (!hello) {
+    if (!hello && why) {
+      // Connected, but it would not talk link mode: firmware from before it, a v1
+      // board, or a link that failed. The Terminal still works.
       card.append(el("div", { class: "home-empty" },
-        el("p", {}, "No board connected."),
-        el("button", { class: "primary", type: "button", onclick: () => ctx.showPane("connect") }, "Connect a board")));
+        el("p", {}, `A board is connected, but it did not answer in link mode (${why}). The Terminal still works.`),
+        el("button", { class: "primary", type: "button", onclick: () => ctx.showPane("terminal") }, "Open the Terminal")));
+      return;
+    }
+    if (!hello) {
+      const unsupported = document.querySelector("#unsupported");
+      const why2 = unsupported && !unsupported.hidden ? document.querySelector("#unsupported-why") : null;
+      card.append(el("div", { class: "home-empty" },
+        el("p", {}, why2 ? why2.textContent + " The Connect page says what works instead." : "No board connected."),
+        el("button", { class: "primary", type: "button", onclick: () => ctx.showPane("connect") },
+           why2 ? "Why, and what works" : "Connect a board")));
       return;
     }
     const f = facts || {};
@@ -120,8 +131,10 @@ export function homePane(ctx) {
 
   async function show() {
     renderTools();
-    const link = ctx.connected() ? await ctx.needLink().catch(() => null) : null;
-    if (!link) { renderDevice(null); renderApps([]); return; }
+    if (!ctx.connected()) { renderDevice(null); renderApps([]); return; }
+    let link = null, why = null;
+    try { link = await ctx.needLink(); } catch (e) { why = (e && e.message) || String(e); }
+    if (!link) { renderDevice(null, null, why || "no answer"); renderApps([]); return; }
     renderDevice(link.hello, null);
     try {
       const [f, a] = [await link.exec("fetch"), await link.exec("apps")];

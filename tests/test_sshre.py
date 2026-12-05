@@ -79,6 +79,17 @@ class Reconnect(unittest.TestCase):
         self.assertIn("logging back in", self.err.getvalue())
         self.assertIn("the board is restarting", self.err.getvalue())
 
+    def test_a_server_not_ready_yet_after_a_restart_is_tried_again(self):
+        self.play("Received disconnect from x port 22:11: the board is restarting\n=255",
+                  "kex_exchange_identification: read: Connection reset by peer\n=255", "=0")
+        self.assertEqual(sshre.run("root@board", ssh=self.ssh, out=self.err), 0)
+        self.assertEqual(self.runs(), 3)
+
+    def test_a_reset_on_a_first_login_is_not_retried(self):
+        self.play("kex_exchange_identification: read: Connection reset by peer\n=255")
+        self.assertEqual(sshre.run("root@board", ssh=self.ssh, out=self.err), 255)
+        self.assertEqual(self.runs(), 1)
+
     def test_follows_more_than_one_restart(self):
         r = "Received disconnect from x port 22:11: the board is restarting\n=255"
         self.play(r, r, "=0")

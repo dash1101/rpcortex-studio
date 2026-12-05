@@ -23,6 +23,11 @@ import time
 from .errors import RpcError
 
 RESTARTING = "the board is restarting"
+# What ssh says when it reaches a board that is up but whose SSH server is not
+# ready yet (it starts after Wi-Fi, and a board turns quick reconnects away for a
+# moment). Only retried in the minutes after a restart, never on a first login.
+NOT_READY = ("kex_exchange_identification", "Connection reset", "Connection refused",
+             "Connection closed by", "No route to host")
 
 
 def _pause(seconds):
@@ -67,6 +72,7 @@ def run(target, ssh_args=(), wait=120, ssh=None, out=sys.stderr):
                        "and later)")
     host = port = None
     attempt = 0
+    restarted_at = None
     while True:
         attempt += 1
         fd, log = tempfile.mkstemp(prefix="rpc-ssh-", suffix=".log")
@@ -83,8 +89,13 @@ def run(target, ssh_args=(), wait=120, ssh=None, out=sys.stderr):
         if said:
             out.write(said if said.endswith("\n") else said + "\n")
             out.flush()
+        if rc == 255 and restarted_at is not None and RESTARTING not in said and \
+                any(m in said for m in NOT_READY) and time.monotonic() - restarted_at < wait:
+            _pause(2)
+            continue
         if rc != 255 or RESTARTING not in said:
             return rc
+        restarted_at = time.monotonic()
         if host is None:
             host, port = resolve(ssh, target, ssh_args)
         out.write("rpc ssh: the board is restarting; logging back in when it is up "
