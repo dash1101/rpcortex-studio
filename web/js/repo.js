@@ -18,11 +18,12 @@ export function boardArch(board) {
 }
 
 // arch_runs_here() in pkgrepo.cpp: a comma-separated list, unstated means
-// allowed, and ARMv8-M Baseline runs ARMv6-M code but not the reverse.
+// allowed, ARMv8-M Baseline runs ARMv6-M code but not the reverse, and a
+// WebAssembly app ("wasm") runs on every board, through the wasm package.
 export function archRunsHere(arch, mine) {
   if (!arch || !arch.trim()) return true;
   return arch.split(",").map((a) => a.trim()).filter(Boolean)
-    .some((a) => a === mine || (mine === "armv8m" && a === "armv6m"));
+    .some((a) => a === mine || a === "wasm" || (mine === "armv8m" && a === "armv6m"));
 }
 
 export function parseIndex(doc, base) {

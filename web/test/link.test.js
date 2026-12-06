@@ -241,7 +241,8 @@ test("classify and quote", async () => {
 
 test("repository rules match the device", async () => {
   const cases = [["", "armv6m", true], ["armv6m", "armv8m", true], ["armv8m", "armv6m", false],
-    ["armv8m, xtensa", "armv6m", false], ["xtensa,armv6m", "armv6m", true]];
+    ["armv8m, xtensa", "armv6m", false], ["xtensa,armv6m", "armv6m", true],
+    ["wasm", "armv6m", true], ["wasm", "xtensa", true]];
   for (const [a, m, want] of cases) eq(archRunsHere(a, m), want, `${a} on ${m}`);
   eq([boardArch("pico2_w"), boardArch("pico"), boardArch("x")], ["armv8m", "armv6m", null]);
   const blob = makeApp("t");

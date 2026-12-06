@@ -28,6 +28,7 @@ class TestRepoRules(unittest.TestCase):
             ("armv8m", "armv6m", False), ("armv8m", "armv8m", True),
             ("armv8m, xtensa", "armv6m", False), ("xtensa,armv6m", "armv6m", True),
             (" armv8m ,riscv32", "armv8m", True), ("xtensa", "armv8m", False),
+            ("wasm", "armv6m", True), ("wasm", "armv8m", True), ("wasm", "xtensa", True),
         ]
         for arch, mine, want in cases:
             self.assertEqual(repo.arch_runs_here(arch, mine), want, (arch, mine))

@@ -6,6 +6,12 @@
 
 
 
+## Unreleased
+
+### Improved
+
+- `rpc install` and the Packages tab offer WebAssembly apps (`"arch": "wasm"` in the index) on every board, as `pkg` on firmware 2.0.814 and later does.
+
 ## v1.6.1, 2026-12-05
 
 ### Fixed

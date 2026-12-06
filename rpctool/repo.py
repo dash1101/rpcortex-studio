@@ -48,14 +48,15 @@ def board_arch(board):
 
 def arch_runs_here(arch, mine):
     """arch_runs_here() in pkgrepo.cpp: a comma-separated list, unstated means
-    allowed, and ARMv8-M Baseline runs ARMv6-M code but not the reverse."""
+    allowed, ARMv8-M Baseline runs ARMv6-M code but not the reverse, and a
+    WebAssembly app ("wasm") runs on every board, through the wasm package."""
     if not arch or not arch.strip():
         return True
     for one in arch.split(","):
         one = one.strip()
         if not one:
             continue
-        if one == mine:
+        if one == mine or one == "wasm":
             return True
         if mine == "armv8m" and one == "armv6m":
             return True
