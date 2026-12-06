@@ -275,7 +275,7 @@ $ rpc devices
 Looking for boards on 192.168.1.0/24 (253 addresses)...
 #   VIA  PORT / ADDRESS  BOARD    FIRMWARE       ACCOUNT
 1   usb  /dev/ttyACM0    pico2    v2.0.823-beta  dash     RPCortex  serial CA1AD872F9D9CC80
-2   esp  /dev/ttyACM4    -        -              -        CH343, maybe an ESP32  serial 5A4B073339
+2   esp  /dev/ttyACM4    -        -              -        USB Single Serial (CH343, maybe an ESP32)  serial 5A4B073339
 3*  ssh  192.168.1.40    -        -              root     SSH-2.0-RPCortex_2
 ```
 

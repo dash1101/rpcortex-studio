@@ -228,20 +228,6 @@ def port_users(path):
     return "; ".join(users)
 
 
-def by_id_path(device, serial):
-    """/dev/serial/by-id/... for a port on Linux, which keeps its name across a
-    replug; the device itself elsewhere."""
-    d = "/dev/serial/by-id"
-    if not os.path.isdir(d):
-        return device
-    real = os.path.realpath(device)
-    for n in sorted(os.listdir(d)):
-        p = os.path.join(d, n)
-        if os.path.realpath(p) == real:
-            return p
-    return device
-
-
 def list_comports():
     """pyserial's list of serial ports; [] without pyserial."""
     try:
@@ -277,6 +263,8 @@ def usb_boards(comports=None):
         if kind:
             chip = "ESP32 (Espressif USB)" if kind == "esp32" else \
                 "{}, maybe an ESP32".format(_esp.BRIDGES[(vid, pid)])
+            if p.product:
+                chip = "{} ({})".format(p.product, chip)
             b = Board(ESP, usb_key(sn) if sn else "port:" + p.device, port=p.device,
                       serial=sn or None, product=p.product, what=chip)
             out.append(b)
@@ -317,12 +305,13 @@ def discover(scan=True, timeout=1.0, subnets=None, data=None, comports=None,
             log("Looking for boards on {} ({} addresses)...".format(
                 ", ".join(str(n) for n, _own in nets) or "no network", len(hosts)))
         found = _scan.scan(hosts, _scan.SSH_PORT, timeout, prober=prober)
-        # Remembered boards on another port, or outside these networks: asked directly.
+        # Remembered boards on another port, or outside these networks: asked
+        # directly, all at once as the scan does.
         extra = [(h, p) for h, p in known_hosts if p != _scan.SSH_PORT or h not in found and h not in hosts]
-        for h, p in extra:
-            state, g = (prober or _scan.probe)(h, p, timeout)
-            if state is not _scan.NOTHING:
-                found[(h, p)] = (state, g)
+        for p in sorted(set(p for _h, p in extra)):
+            got = _scan.scan([h for h, q in extra if q == p], p, timeout, prober=prober)
+            for h, res in got.items():
+                found[(h, p)] = res
         for k in sorted(found, key=_host_order):
             host, port = k if isinstance(k, tuple) else (k, _scan.SSH_PORT)
             state, g = found[k]

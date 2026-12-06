@@ -514,7 +514,11 @@ def _open_console(ctx, a, b):
     while True:
         t = _Watch(transport.Transport(transport.open_serial(port), port), esp=esp)
         try:
-            # An ESP32 here runs RPCortex v1, with no bridge to offer it.
+            # No bridge offer for an ESP32: it has Wi-Fi of its own, and one on
+            # RPCortex v1 would print the offer's bytes. DEVICE-UNCONFIRMED: the
+            # ESP32 console through here (open_serial with DTR and RTS asserted,
+            # measured not to reset an S3 by `rpc exec`) has not been opened on
+            # the board; its port was in use by another program.
             gone = _term.run(t, bridge=None if esp else ctx.bridge(term=True))
         finally:
             t.t.close()
@@ -525,6 +529,8 @@ def _open_console(ctx, a, b):
             return 0
         # A Pico's console goes away when it restarts (reboot, update) and comes
         # back under the same serial number, perhaps on another port.
+        # DEVICE-UNCONFIRMED: tested against stand-ins only (no board was
+        # restarted for it); the half second after the port reappears is a guess.
         ctx.note("Waiting up to {:g} s for the board to come back (Ctrl+C stops)...".format(a.wait))
         try:
             port = _back_on(b, a.wait)

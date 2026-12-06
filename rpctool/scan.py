@@ -185,7 +185,9 @@ def hosts_of(nets, limit=MAX_HOSTS, skip=()):
         skip.update(str(o) for o in (own or ()))
     out = []
     for net, _own in nets:
-        for h in net.hosts():
+        # A /31 or /32 named with --subnet is its addresses (hosts() leaves a /32
+        # empty on older Pythons).
+        for h in (list(net) if net.prefixlen >= 31 else net.hosts()):
             a = str(h)
             if a in skip:
                 continue

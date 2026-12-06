@@ -326,6 +326,26 @@ class TestList(StoreCase):
         self.assertEqual(rows[6].status(), "not found now")
         self.assertEqual(boards.default_index(rows, self.data()), 4)
 
+    def test_esp_row_says_its_product(self):
+        esp = [b for b in self.rows() if b.kind == "esp"][0]
+        self.assertEqual(esp.what, "USB Single Serial (CH343, maybe an ESP32)")
+
+    def test_remembered_elsewhere_still_asked(self):
+        asked = []
+        data = {"boards": [{"key": "net:10.9.9.9:22", "kind": "ssh", "host": "10.9.9.9"},
+                           {"key": "net:10.9.9.10:2222", "kind": "ssh", "host": "10.9.9.10",
+                            "ssh_port": 2222}]}
+
+        def prober(h, port, timeout):
+            asked.append((h, port))
+            return scan.OPEN, scan.parse_greeting(b"SSH-2.0-RPCortex_2\r\n")
+        rows = boards.discover(scan=True, data=data, comports=[], prober=prober,
+                               nets=[(ipaddress.IPv4Network("192.168.1.0/30"), set())])
+        self.assertEqual(sorted(asked), [("10.9.9.10", 2222), ("10.9.9.9", 22),
+                                         ("192.168.1.1", 22), ("192.168.1.2", 22)])
+        self.assertEqual([b.where for b in rows if b.found],
+                         ["10.9.9.9", "10.9.9.10:2222", "192.168.1.1", "192.168.1.2"])
+
     def test_network_port_and_ttyS_left_out(self):
         self.assertNotIn("/dev/ttyACM5", [b.port for b in self.rows()])
         self.assertNotIn("/dev/ttyS0", [b.port for b in self.rows()])
@@ -505,15 +525,18 @@ class TestCli(unittest.TestCase):
         self.assertIn("No board found", err)
 
     def test_subnet_option(self):
-        seen = {}
+        seen = []
+        real_scan = scan.scan
 
-        def prober(h, port, timeout):
-            seen[h] = True
-            return scan.NOTHING, None
-        with mock.patch.object(scan, "probe", prober):
+        def spy(hosts, *a, **k):
+            seen.extend(hosts)
+            return real_scan(hosts, *a, **k)
+        with mock.patch.object(scan, "scan", spy):
             rc, out, err, _ = self.run_rpc(["devices", "--subnet", "192.168.9.0/30,192.168.9.8"])
-        # --subnet replaces this computer's networks (the test's /28 is not used).
+        # --subnet replaces this computer's networks (the test's /28 is not used),
+        # and a single address is looked at too.
         self.assertIn("192.168.9.0/30, 192.168.9.8/32", err)
+        self.assertEqual(sorted(seen), ["192.168.9.1", "192.168.9.2", "192.168.9.8"])
         rc, out, err, _ = self.run_rpc(["devices", "--subnet", "nonsense"])
         self.assertEqual(rc, 1)
         self.assertIn("not an IPv4 network", err)
