@@ -14,7 +14,8 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# image-png: the window's icon is set from the bundled PNG (lib.rs).
+tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 # Without the libudev feature, ports are listed from sysfs on Linux (with their
 # USB vendor and product ids), so building needs no libudev headers.
@@ -27,7 +28,14 @@ serde_json = "1"
 # host key, AES-GCM or AES-CTR.
 russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa"] }
 rand = "0.10"
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["sync", "time", "net", "io-util", "rt"] }
+# This computer's IPv4 networks, for finding boards on them (scan.rs).
+if-addrs = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The program's name, which GTK gives the window as its app id (lib.rs). The
+# version GTK itself uses here, so there is one copy.
+glib = "0.18"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The one window's commands: serial ports, boards paired for Wi-Fi, and saving a file. Nothing else.",
+  "description": "The one window's commands: serial ports, boards paired for Wi-Fi or found on the network, the settings, and saving a file. Nothing else.",
   "windows": ["main"],
   "permissions": [
     "allow-serial-list",
@@ -14,6 +14,10 @@
     "allow-ssh-remember",
     "allow-ssh-forget",
     "allow-ssh-open",
+    "allow-ssh-open-password",
+    "allow-ssh-scan",
+    "allow-studio-settings",
+    "allow-studio-settings-set",
     "allow-ssh-write",
     "allow-ssh-close",
     "allow-save-file"

@@ -1,6 +1,8 @@
 //! RPC Studio for the desktop: the browser tool (../../web) in a window, with the
 //! computer's serial ports behind the same interface Web Serial gives a browser,
-//! and boards paired for Wi-Fi reached over SSH (ssh.rs).
+//! boards paired for Wi-Fi reached over SSH (ssh.rs) and found on the network
+//! (scan.rs), and its settings in the file it shares with the terminal program and
+//! Orbit (config.rs).
 //!
 //! The page is local files only. It can call the commands below and nothing else
 //! (build.rs lists them; capabilities/default.json grants them to the one window),
@@ -8,11 +10,33 @@
 //! RPCortex release files, nothing more: the SSH connections are made here, not by
 //! the page.
 
+pub mod config;
+pub mod scan;
 pub mod serial;
 pub mod ssh;
 
 use tauri::ipc::{InvokeBody, Request};
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+
+/// The app's id, its Tauri identifier: on Linux also the name of its apps-menu
+/// entry (Orbit's, app.novalabs.rpcstudio.desktop) and icon.
+pub const APP_ID: &str = "app.novalabs.rpcstudio";
+
+/// The window's icon, the R mark at 256 px: set on the window itself, since a
+/// title bar that is given none (Linux) shows a blank one.
+const WINDOW_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+
+/// Linux: name the program after its app id before GTK starts. GTK gives that name
+/// to the window, as its Wayland app id and its X11 WM_CLASS, and that is how KDE,
+/// GNOME and the rest find the apps-menu entry, and with it the icon, for a window.
+/// Left alone, the name is the file's (rpc-studio, or whatever the AppImage is
+/// called), which no entry is named after. Not GTK's own application id, which would
+/// also make it one instance only.
+pub fn name_the_program() {
+    #[cfg(target_os = "linux")]
+    glib::set_prgname(Some(APP_ID));
+}
 
 /// What saving a file may be given at most: a firmware image is under 2 MB.
 const SAVE_MAX: usize = 32 * 1024 * 1024;
@@ -52,10 +76,22 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
 
 /// The same, with the Wi-Fi key and pairings kept where `wifi` says.
 pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
+    builder_at(wifi, config::Settings::default())
+}
+
+/// The same, with the settings file `settings` names (the checks use one of their own).
+pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder<tauri::Wry> {
+    name_the_program();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(serial::Ports::default())
         .manage(wifi)
+        .manage(settings)
+        .on_page_load(|webview, _| {
+            if let Ok(icon) = tauri::image::Image::from_bytes(WINDOW_ICON) {
+                let _ = webview.window().set_icon(icon);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             serial::serial_list,
             serial::serial_open,
@@ -67,6 +103,10 @@ pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
             ssh::ssh_remember,
             ssh::ssh_forget,
             ssh::ssh_open,
+            ssh::ssh_open_password,
+            scan::ssh_scan,
+            config::studio_settings,
+            config::studio_settings_set,
             ssh::ssh_write,
             ssh::ssh_close,
             save_file,
@@ -74,5 +114,22 @@ pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
 }
 
 pub fn run() {
-    builder().run(tauri::generate_context!()).expect("RPC Studio could not start");
+    builder()
+        .setup(|app| {
+            if let (Some(w), Ok(icon)) = (app.get_webview_window("main"), tauri::image::Image::from_bytes(WINDOW_ICON)) {
+                let _ = w.set_icon(icon);
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("RPC Studio could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_icon_is_a_png_it_can_read() {
+        let i = tauri::image::Image::from_bytes(super::WINDOW_ICON).expect("the icon");
+        assert_eq!((i.width(), i.height()), (256, 256));
+    }
 }

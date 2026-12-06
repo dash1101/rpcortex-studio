@@ -11,6 +11,12 @@
 //! sends HELLO first, so the page adopts it (link.js adoptRemoteLink) and never
 //! sends 0x03, which on SSH ends link mode.
 //!
+//! Pairing can also happen without the cable, over the network: a board found by
+//! scan.rs is opened with the account's password instead (`ssh_open_password`), and
+//! only if it presents the host key the person was shown and confirmed (trust on
+//! first use; the board's `ssh server fingerprint` shows the same). The page then
+//! pairs over that session exactly as over the cable, and closes it.
+//!
 //! The private key is made the first time it is needed and stays in the app's data
 //! folder (owner-only on Linux and macOS). The page never sees it: it can ask for
 //! the public half, list and change the paired boards, and open one of them.
@@ -180,7 +186,14 @@ pub struct Conn {
     reader: tokio::task::JoinHandle<()>,
 }
 
-/// Sign in to `host` as `user` with `key`, only if its host key is `fingerprint`,
+/// How to sign in: this computer's key (a paired board), or the account's password
+/// (pairing over the network, once).
+pub enum Auth {
+    Key(PrivateKey),
+    Password(String),
+}
+
+/// Sign in to `host` as `user` with `auth`, only if its host key is `fingerprint`,
 /// and run `link`. `on_data` gets the session's bytes as they come; `on_end` is
 /// called once if the board ends it (it restarted, left the network, or refused
 /// to run link mode), and never after `close`.
@@ -188,13 +201,13 @@ pub async fn connect(
     host: &str,
     port: u16,
     user: &str,
-    key: PrivateKey,
+    auth: Auth,
     fingerprint: &str,
     on_data: impl Fn(&[u8]) + Send + 'static,
     on_end: impl Fn(String) + Send + 'static,
 ) -> Result<Conn, String> {
     if !valid_fingerprint(fingerprint) {
-        return Err("No host key is pinned for this board: pair it over the cable first.".into());
+        return Err("No host key is pinned for this board: pair it first (over the cable, or found on the network).".into());
     }
     let config = Arc::new(client::Config {
         preferred: russh::Preferred {
@@ -209,19 +222,30 @@ pub async fn connect(
     let pin = Pin { want: fingerprint.to_string(), seen: seen.clone() };
     let addr = (host.to_string(), port);
     let user_s = user.to_string();
+    let by_password = matches!(auth, Auth::Password(_));
     let signing_in = async move {
         let mut h = client::connect(config, addr, pin).await?;
-        let auth = h.authenticate_publickey(user_s, PrivateKeyWithHashAlg::new(Arc::new(key), None)).await?;
-        Ok::<_, russh::Error>((h, auth.success()))
+        let r = match auth {
+            Auth::Key(key) => h.authenticate_publickey(user_s, PrivateKeyWithHashAlg::new(Arc::new(key), None)).await?,
+            Auth::Password(pw) => h.authenticate_password(user_s, pw).await?,
+        };
+        Ok::<_, russh::Error>((h, r.success()))
     };
     let (handle, signed_in) = match tokio::time::timeout(CONNECT_WAIT, signing_in).await {
         Err(_) => return Err(format!("Nothing answered at {host}:{port}. Is the board on the same Wi-Fi, with its SSH server on?")),
         Ok(Err(e)) => {
             let shown = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            return Err(connect_error(host, port, fingerprint, shown, e));
+            return Err(connect_error(host, port, fingerprint, shown, e, by_password));
         }
         Ok(Ok(v)) => v,
     };
+    if !signed_in && by_password {
+        let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        return Err(format!(
+            "The board at {host} turned the password away for {user}. Check the account and the password (the board waits a \
+             little longer after each wrong one); an account with no password cannot sign in over the network."
+        ));
+    }
     if !signed_in {
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
         return Err(format!(
@@ -277,8 +301,14 @@ pub async fn connect(
     Ok(Conn { write: tokio::sync::Mutex::new(write), handle, closing, reader })
 }
 
-fn connect_error(host: &str, port: u16, fingerprint: &str, seen: Option<String>, e: russh::Error) -> String {
+fn connect_error(host: &str, port: u16, fingerprint: &str, seen: Option<String>, e: russh::Error, pairing: bool) -> String {
     if let Some(s) = seen.filter(|s| s != fingerprint) {
+        if pairing {
+            return format!(
+                "The board at {host} showed another SSH key ({s}) than the one checked ({fingerprint}), so the password was not sent. \
+                 Find boards again and check the new one with 'ssh server fingerprint' on the board."
+            );
+        }
         return format!(
             "The board at {host} is not the one paired: its SSH key is {s}, not {fingerprint}. \
              If it was reset or its key renewed, pair it again over the cable."
@@ -335,6 +365,31 @@ impl Wifi {
             Some(d) => Ok(d.clone()),
             None => app.path().app_data_dir().map_err(|e| e.to_string()),
         }
+    }
+
+    /// Where the key and the pairings are kept (Settings shows it).
+    pub fn dir_for(&self, app: &tauri::AppHandle) -> Result<PathBuf, String> {
+        self.dir(app)
+    }
+
+    /// The paired boards, or none when the folder cannot be read.
+    pub fn boards_for(&self, app: &tauri::AppHandle) -> Vec<Board> {
+        let Ok(dir) = self.dir(app) else { return vec![] };
+        let _g = self.boards.lock().unwrap_or_else(|e| e.into_inner());
+        load_boards(&dir)
+    }
+
+    fn keep(&self, conn: Conn) -> Result<u32, String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Arc::new(conn));
+        Ok(id)
+    }
+
+    fn room(&self) -> Result<(), String> {
+        if self.open.lock().unwrap_or_else(|e| e.into_inner()).len() >= OPEN_MAX {
+            return Err("too many connections open".into());
+        }
+        Ok(())
     }
 
     fn get(&self, id: u32) -> Result<Arc<Conn>, String> {
@@ -399,14 +454,12 @@ pub async fn ssh_open(
             .ok_or("This board is not paired for Wi-Fi: pair it over the cable first.")?;
         (board, load_or_make_key(&dir)?)
     };
-    if wifi.open.lock().unwrap_or_else(|e| e.into_inner()).len() >= OPEN_MAX {
-        return Err("too many connections open".into());
-    }
+    wifi.room()?;
     let conn = connect(
         &board.host,
         board.port,
         &board.user,
-        key,
+        Auth::Key(key),
         &board.fingerprint,
         move |b| {
             let _ = on_data.send(InvokeResponseBody::Raw(b.to_vec()));
@@ -416,9 +469,54 @@ pub async fn ssh_open(
         },
     )
     .await?;
-    let id = wifi.next.fetch_add(1, Ordering::Relaxed);
-    wifi.open.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Arc::new(conn));
-    Ok(id)
+    wifi.keep(conn)
+}
+
+/// Pairing over the network: open link mode on a board with the account's password,
+/// only if it presents `fingerprint`, the host key the person was shown (from the
+/// scan) and said is the board's. The page pairs over it (puts this computer's key
+/// in the account's authorized_keys), closes it, and from then on uses `ssh_open`.
+/// The password is used for this one sign-in and not kept.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ssh_open_password(
+    wifi: tauri::State<'_, Wifi>,
+    host: String,
+    port: u16,
+    user: String,
+    password: String,
+    fingerprint: String,
+    on_data: Channel<InvokeResponseBody>,
+    on_state: Channel<String>,
+) -> Result<u32, String> {
+    if !valid_host(&host) || port == 0 {
+        return Err("that is not an address".into());
+    }
+    if !valid_user(&user) {
+        return Err("that is not an account name".into());
+    }
+    if !valid_fingerprint(&fingerprint) {
+        return Err("The board's host key was not seen, so there is nothing to check it against: find it again.".into());
+    }
+    if password.is_empty() || password.len() > 256 {
+        return Err("Type the account's password: an account with no password cannot sign in over the network.".into());
+    }
+    wifi.room()?;
+    let conn = connect(
+        &host,
+        port,
+        &user,
+        Auth::Password(password),
+        &fingerprint,
+        move |b| {
+            let _ = on_data.send(InvokeResponseBody::Raw(b.to_vec()));
+        },
+        move |why| {
+            let _ = on_state.send(why);
+        },
+    )
+    .await?;
+    wifi.keep(conn)
 }
 
 /// The bytes are the request body itself; the connection's id is the x-conn header.
@@ -450,17 +548,98 @@ pub async fn ssh_close(wifi: tauri::State<'_, Wifi>, id: u32) -> Result<(), Stri
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc;
 
-    fn scratch(tag: &str) -> PathBuf {
+/// A throwaway OpenSSH sshd and keys, for this file's tests and scan.rs's.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+
+    pub fn scratch(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("rpc-studio-ssh-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
+
+    // --- against OpenSSH's sshd, run as this user on a free local port ---------------
+    // Linux only (CI's Ubuntu has sshd; macOS's has not been tried as a plain user),
+    // and skipped where there is no sshd.
+
+    /// A throwaway sshd: its own host key, one authorized key, and a forced command
+    /// that writes what was asked for to `ran` (so a test can tell whether anything
+    /// ran at all), says hello with a frame-like line, and echoes.
+    #[cfg(target_os = "linux")]
+    pub struct Sshd {
+        child: std::process::Child,
+        pub port: u16,
+        pub fingerprint: String,
+        pub ran: PathBuf,
+        pub dir: PathBuf,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Sshd {
+        pub fn start(tag: &str, client: &PrivateKey) -> Option<Sshd> {
+            let sshd = ["/usr/sbin/sshd", "/usr/local/sbin/sshd", "/opt/homebrew/sbin/sshd"].into_iter().find(|p| Path::new(p).exists())?;
+            let dir = scratch(tag);
+            let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+            let hk = dir.join("host_key");
+            owner_only(&hk).unwrap().write_all(host.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap().as_bytes()).unwrap();
+            std::fs::write(dir.join("authorized_keys"), public_line(client).unwrap() + "\n").unwrap();
+            let ran = dir.join("ran");
+            let script = dir.join("forced.sh");
+            std::fs::write(&script, format!(
+                "#!/bin/sh\nprintf '%s' \"$SSH_ORIGINAL_COMMAND\" > '{}'\nprintf '\\036HELLO os=test\\n'\nexec cat\n", ran.display())).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let cfg = dir.join("sshd_config");
+            std::fs::write(&cfg, format!(
+                "Port {port}\nListenAddress 127.0.0.1\nHostKey {hk}\nAuthorizedKeysFile {ak}\nPidFile none\nUsePAM no\n\
+                 StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
+                 ForceCommand {script}\nLogLevel VERBOSE\n",
+                hk = hk.display(), ak = dir.join("authorized_keys").display(), script = script.display())).unwrap();
+            let log = std::fs::File::create(dir.join("log")).unwrap();
+            let child = std::process::Command::new(sshd)
+                .args(["-D", "-e", "-f"]).arg(&cfg)
+                .stdout(log.try_clone().unwrap()).stderr(log)
+                .spawn().ok()?;
+            let up = (0..50).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+            });
+            let mut s = Sshd { child, port, fingerprint: host.public_key().fingerprint(HashAlg::Sha256).to_string(), ran, dir };
+            if !up {
+                eprintln!("sshd did not start: {}", std::fs::read_to_string(s.dir.join("log")).unwrap_or_default());
+                let _ = s.child.kill();
+                return None;
+            }
+            Some(s)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Sshd {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    pub fn key() -> PrivateKey {
+        PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap()
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::tests_support::{key, scratch};
+    #[cfg(target_os = "linux")]
+    use super::tests_support::Sshd;
+    use std::sync::mpsc;
 
     fn board(fp: &str, user: &str, host: &str) -> Board {
         Board { name: "vela".into(), host: host.into(), port: 22, user: user.into(), fingerprint: fp.into(), board: "pico2_w".into() }
@@ -530,76 +709,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    // --- against OpenSSH's sshd, run as this user on a free local port ---------------
-    // Linux only (CI's Ubuntu has sshd; macOS's has not been tried as a plain user),
-    // and skipped where there is no sshd.
-
-    /// A throwaway sshd: its own host key, one authorized key, and a forced command
-    /// that writes what was asked for to `ran` (so a test can tell whether anything
-    /// ran at all), says hello with a frame-like line, and echoes.
-    #[cfg(target_os = "linux")]
-    struct Sshd {
-        child: std::process::Child,
-        port: u16,
-        fingerprint: String,
-        ran: PathBuf,
-        dir: PathBuf,
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Sshd {
-        fn start(tag: &str, client: &PrivateKey) -> Option<Sshd> {
-            let sshd = ["/usr/sbin/sshd", "/usr/local/sbin/sshd", "/opt/homebrew/sbin/sshd"].into_iter().find(|p| Path::new(p).exists())?;
-            let dir = scratch(tag);
-            let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
-            let hk = dir.join("host_key");
-            owner_only(&hk).unwrap().write_all(host.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap().as_bytes()).unwrap();
-            std::fs::write(dir.join("authorized_keys"), public_line(client).unwrap() + "\n").unwrap();
-            let ran = dir.join("ran");
-            let script = dir.join("forced.sh");
-            std::fs::write(&script, format!(
-                "#!/bin/sh\nprintf '%s' \"$SSH_ORIGINAL_COMMAND\" > '{}'\nprintf '\\036HELLO os=test\\n'\nexec cat\n", ran.display())).unwrap();
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            let cfg = dir.join("sshd_config");
-            std::fs::write(&cfg, format!(
-                "Port {port}\nListenAddress 127.0.0.1\nHostKey {hk}\nAuthorizedKeysFile {ak}\nPidFile none\nUsePAM no\n\
-                 StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
-                 ForceCommand {script}\nLogLevel VERBOSE\n",
-                hk = hk.display(), ak = dir.join("authorized_keys").display(), script = script.display())).unwrap();
-            let log = std::fs::File::create(dir.join("log")).unwrap();
-            let child = std::process::Command::new(sshd)
-                .args(["-D", "-e", "-f"]).arg(&cfg)
-                .stdout(log.try_clone().unwrap()).stderr(log)
-                .spawn().ok()?;
-            let up = (0..50).any(|_| {
-                std::thread::sleep(Duration::from_millis(100));
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-            });
-            let mut s = Sshd { child, port, fingerprint: host.public_key().fingerprint(HashAlg::Sha256).to_string(), ran, dir };
-            if !up {
-                eprintln!("sshd did not start: {}", std::fs::read_to_string(s.dir.join("log")).unwrap_or_default());
-                let _ = s.child.kill();
-                return None;
-            }
-            Some(s)
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Drop for Sshd {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    fn key() -> PrivateKey {
-        PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap()
-    }
-
     /// The pinned key: `link` runs, the first bytes arrive, writes come back, and
     /// closing is not reported as a loss.
     #[cfg(target_os = "linux")]
@@ -609,7 +718,7 @@ mod tests {
         let Some(d) = Sshd::start("sshd-ok", &k) else { eprintln!("no sshd here: skipped"); return };
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let (etx, erx) = mpsc::channel::<String>();
-        let c = connect("127.0.0.1", d.port, &whoami(), k, &d.fingerprint, move |b| { let _ = tx.send(b.to_vec()); }, move |w| { let _ = etx.send(w); })
+        let c = connect("127.0.0.1", d.port, &whoami(), Auth::Key(k), &d.fingerprint, move |b| { let _ = tx.send(b.to_vec()); }, move |w| { let _ = etx.send(w); })
             .await
             .expect("connects");
         let mut got = Vec::new();
@@ -640,7 +749,7 @@ mod tests {
     async fn another_host_key_is_refused_before_anything_runs() {
         let k = key();
         let Some(d) = Sshd::start("sshd-pin", &k) else { eprintln!("no sshd here: skipped"); return };
-        let e = connect("127.0.0.1", d.port, &whoami(), k, FP, |_| {}, |_| {}).await.err().expect("refused");
+        let e = connect("127.0.0.1", d.port, &whoami(), Auth::Key(k), FP, |_| {}, |_| {}).await.err().expect("refused");
         assert!(e.contains("is not the one paired") && e.contains(&d.fingerprint), "{e}");
         std::thread::sleep(Duration::from_millis(300));
         assert!(!d.ran.exists(), "something ran");
@@ -654,19 +763,36 @@ mod tests {
     async fn unknown_key_is_turned_away() {
         let k = key();
         let Some(d) = Sshd::start("sshd-key", &k) else { eprintln!("no sshd here: skipped"); return };
-        let e = connect("127.0.0.1", d.port, &whoami(), key(), &d.fingerprint, |_| {}, |_| {}).await.err().expect("refused");
+        let e = connect("127.0.0.1", d.port, &whoami(), Auth::Key(key()), &d.fingerprint, |_| {}, |_| {}).await.err().expect("refused");
         assert!(e.contains("turned this computer's key away"), "{e}");
         assert!(!d.ran.exists());
+    }
+
+    /// A wrong password (this sshd takes none at all) is turned away in words, and nothing runs.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_password_turned_away() {
+        let k = key();
+        let Some(d) = Sshd::start("sshd-pw", &k) else { eprintln!("no sshd here: skipped"); return };
+        let e = connect("127.0.0.1", d.port, &whoami(), Auth::Password("wrong".into()), &d.fingerprint, |_| {}, |_| {})
+            .await.err().expect("refused");
+        assert!(e.contains("turned the password away"), "{e}");
+        assert!(!d.ran.exists());
+        // and a password goes only to the host key that was confirmed
+        let e = connect("127.0.0.1", d.port, &whoami(), Auth::Password("wrong".into()), FP, |_| {}, |_| {}).await.err().expect("refused");
+        assert!(e.contains("the password was not sent"), "{e}");
+        let log = std::fs::read_to_string(d.dir.join("log")).unwrap_or_default();
+        assert_eq!(log.matches("Failed password").count() + log.matches("Failed none").count() <= 1, true, "{log}");
     }
 
     /// Nothing listening: said plainly.
     #[tokio::test(flavor = "multi_thread")]
     async fn nobody_there() {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let e = connect("127.0.0.1", port, "dash", key(), FP, |_| {}, |_| {}).await.err().expect("refused");
+        let e = connect("127.0.0.1", port, "dash", Auth::Key(key()), FP, |_| {}, |_| {}).await.err().expect("refused");
         assert!(e.contains("refused the connection") || e.contains("Could not reach"), "{e}");
-        let e = connect("127.0.0.1", 22, "dash", key(), "SHA256:nope", |_| {}, |_| {}).await.err().expect("no pin");
-        assert!(e.contains("pair it over the cable"), "{e}");
+        let e = connect("127.0.0.1", 22, "dash", Auth::Key(key()), "SHA256:nope", |_| {}, |_| {}).await.err().expect("no pin");
+        assert!(e.contains("pair it first"), "{e}");
     }
 
     fn b64(s: &str) -> Vec<u8> {
@@ -699,7 +825,7 @@ mod tests {
         let want = std::env::var("RPC_TEST_SSH").expect("RPC_TEST_SSH");
         let b = load_boards(&dir).into_iter().find(|b| b.user == user && want.starts_with(&b.host)).expect("a paired board at that address");
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        let c = connect(&b.host, b.port, &b.user, load_or_make_key(&dir).unwrap(), &b.fingerprint, move |d| { let _ = tx.send(d.to_vec()); }, |_| {})
+        let c = connect(&b.host, b.port, &b.user, Auth::Key(load_or_make_key(&dir).unwrap()), &b.fingerprint, move |d| { let _ = tx.send(d.to_vec()); }, |_| {})
             .await
             .expect("connects");
         let mut got = Vec::new();
