@@ -1,6 +1,6 @@
 [package]
 name = "rpc-studio"
-version = "1.6.1"
+version = "1.6.2"
 description = "RPC Studio for the desktop: the RPCortex device tool with the computer's own serial ports"
 edition = "2021"
 license-file = "../../LICENSE"

@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v1.6.2, 2026-12-06
 
 ### Improved
 
