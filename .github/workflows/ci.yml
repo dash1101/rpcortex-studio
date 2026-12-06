@@ -40,7 +40,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, bundles: "deb,appimage" }
           - { os: windows-2022, bundles: nsis }
-          - { os: macos-latest, bundles: dmg }
+          - { os: macos-latest, bundles: "app,dmg" }
     timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     steps:
