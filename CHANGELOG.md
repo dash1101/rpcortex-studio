@@ -6,6 +6,12 @@
 
 
 
+## Unreleased
+
+### Fixed
+
+- `rpc exec reboot` (and any command that restarts the board) on a board behind a USB-serial chip, like an ESP32-S3's CH343, waited out the whole minute and then typed into the board's login prompt: such a chip keeps its port open through the restart. The chip's boot message now counts as the board restarting, and the command ends at once.
+
 ## v1.6.0, 2026-12-05
 
 ### New
