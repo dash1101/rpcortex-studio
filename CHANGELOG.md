@@ -13,6 +13,17 @@
 - `rpc devices` (or `rpc list`) lists every board this computer can reach in one numbered table: the RPCortex consoles and possible ESP32 boards on USB, the boards on the network whose SSH server greets as RPCortex (a two-second look at port 22 across this computer's own networks), and the boards it remembers. Nothing is typed at a board to list it. `--no-scan`, `--subnet`, `--timeout` and `--json`.
 - `rpc connect` opens one, by its number, a name, an address or a port: the console for a board on USB (following a Pico through a restart, and an ESP32 without resetting it), an SSH login for one on the network, asking which account with the last one as the default. The choice is remembered, so next time Enter opens it again.
 - Plain `rpc` in a terminal lists the boards and asks which to open. In a script or a pipe it still prints the help, and `rpcortex-studio` with nothing after it still opens the full-screen app.
+- **RPC Studio finds boards on the network.** In the desktop app, *Find boards on this network* on the Connect tab lists every board whose SSH server is on, with its host key's fingerprint, in a second or two. Pair one right there with no cable: check the fingerprint against `ssh server fingerprint` on the board, type the account and its password once, and from then on it connects with this computer's key. In the browser tool the Connect tab says plainly that this needs the desktop app.
+- **Settings in RPC Studio**, on a tile of their own at the bottom of the rail: the theme (with a preview of each), the account to log in as (or *guest*, with no question at all), reconnecting to the last board when it opens, and animations. The desktop app keeps them in the file the terminal program uses, so Orbit's settings for RPCortex Studio now change the app too, even while it is open. The page says where everything is kept.
+
+### Improved
+
+- **RPC Studio looks and feels like Orbit**: monospace throughout, boxes titled in their borders, a rail of tiles with a light for whether each part is ready, a status line with key hints along the bottom (`j`/`k`, `1`–`8`, `t`, `,`, `?`), and Orbit's buttons, switches and theme cards. The top bar and the rail stay put while a page scrolls, on a phone too. Panes rise into place, gauges fill to their values, the connection light pulses in link mode, toasts slide in and out, and an update's steps sweep and tick off as Orbit's installer does. All of it stops for the system's reduce-motion setting, or with Animations off.
+- The login window offers the account from Settings and goes straight to its password.
+
+### Fixed
+
+- RPC Studio's window has its icon on Linux, in the title bar and the taskbar: it now sets the R mark on the window itself, and takes its app id as its Wayland app id and X11 class, so the desktop matches it to its apps-menu entry. (Orbit 0.8.7 writes that entry to match; the `.deb`'s entry does too.)
 
 ## v1.6.2, 2026-12-06
 

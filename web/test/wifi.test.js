@@ -6,8 +6,9 @@
 import { test, eq, ok, rejects, sleep, run } from "./harness.js";
 import {
   parseWifiAddress, parseSshStatus, parseFingerprint, parseDeviceId, wifiCapable,
-  addKeyLine, removeKeyLine, pairWifi, unpairWifi, SshLine,
+  addKeyLine, removeKeyLine, pairWifi, unpairWifi, SshLine, pairOverNetwork, scanBoards, shortFingerprint,
 } from "../js/wifi.js";
+import { MockDevice } from "../js/mockdev.js";
 import { adoptRemoteLink, RpcError } from "../js/link.js";
 
 const enc = new TextEncoder();
@@ -212,6 +213,114 @@ test("bytes queue for read, or go straight to a sink", async () => {
   core.send("live");
   eq(got, ["held", "live"]);
   await line.close();
+});
+
+// --- pairing over the network, with no cable ---------------------------------------------
+
+// A board on the network: the mock device, with what a Pico 2 W answers to the
+// commands pairing runs, behind a stand-in for the app's ssh_open_password. Signing
+// in runs `link` at once, as the board's SSH server does for that session.
+class NetBoard extends MockDevice {
+  async command(a) {
+    const j = a.join(" ");
+    if (j === "wifi status") { this.out(WIFI); return 0; }
+    if (j === "ssh server status") { this.out(SSH_ON); return 0; }
+    if (j === "ssh server fingerprint") { this.out(SSH_FP); return 0; }
+    if (j === "sysinfo") { this.out(SYSINFO); return 0; }
+    return super.command(a);
+  }
+}
+
+function netCore(board, { fp = FP } = {}) {
+  const core = {
+    Channel: FakeChannel, calls: [], opened: null, closed: 0,
+    async invoke(cmd, args, opts) {
+      core.calls.push(cmd);
+      if (cmd === "ssh_key") return KEY;
+      if (cmd === "ssh_open_password") {
+        core.opened = { ...args, onData: undefined, onState: undefined };
+        // The app refuses, before the password is sent, a board showing another key.
+        if (args.fingerprint !== fp) throw `The board at ${args.host} showed another SSH key (${fp}) than the one checked (${args.fingerprint}), so the password was not sent.`;
+        if (board.users[args.user] !== args.password) throw `The board at ${args.host} turned the password away for ${args.user}.`;
+        board.user = args.user;
+        board.cwd = "/home/" + args.user;
+        core.live = true;
+        (async () => {
+          const s = board.stream();
+          while (core.live) {
+            const b = await s.read(50).catch(() => new Uint8Array(0));
+            if (b.length) args.onData.onmessage(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+          }
+        })();
+        board.fromHost.push(enc.encode("link\r"));
+        return 9;
+      }
+      if (cmd === "ssh_write") { board.fromHost.push(new Uint8Array(args)); return null; }
+      if (cmd === "ssh_close") { core.live = false; core.closed++; return null; }
+      throw new Error("unexpected " + cmd);
+    },
+  };
+  return core;
+}
+
+const FOUND = { host: "10.1.1.17", port: 22, version: "SSH-2.0-RPCortex_2", fingerprint: FP, busy: false, paired: [] };
+
+test("pairing over the network: the key goes in over a password session, which is then closed", async () => {
+  const board = new NetBoard({ user: "guest", proto: 4, build: "814", board: "pico2_w" }).start();
+  board.users.dash = "dash-pw";
+  board.dirs.add("/home/dash");
+  const core = netCore(board);
+  const said = [];
+  const b = await pairOverNetwork(FOUND, { user: "dash", password: "dash-pw" }, { core, say: (t) => said.push(t) });
+  eq(b, { name: "vela", host: "10.1.1.17", port: 22, user: "dash", fingerprint: FP, board: "pico2_w" });
+  eq(dec.decode(board.files.get("/home/dash/.ssh/authorized_keys")), KEY + "\n");
+  eq({ host: core.opened.host, port: core.opened.port, user: core.opened.user, fingerprint: core.opened.fingerprint },
+     { host: "10.1.1.17", port: 22, user: "dash", fingerprint: FP }, "signed in to the checked key only");
+  eq(core.closed, 1, "the password session is closed");
+  ok(board.byes >= 1, "and link mode was left with BYE");
+  ok(said.some((t) => /Signing in to 10\.1\.1\.17 as dash/.test(t)), said.join(" | "));
+  ok(!core.calls.includes("ssh_open"), "nothing signs in with the key here: that comes after");
+  board.stop();
+});
+
+test("pairing over the network: root's keys go in /home/root, and pairing twice adds nothing", async () => {
+  const board = new NetBoard({ user: "guest", proto: 4, build: "814", board: "pico_w" }).start();
+  await pairOverNetwork(FOUND, { user: "root", password: "rootpw" }, { core: netCore(board) });
+  await pairOverNetwork(FOUND, { user: "root", password: "rootpw" }, { core: netCore(board) });
+  eq(dec.decode(board.files.get("/home/root/.ssh/authorized_keys")), KEY + "\n");
+  board.stop();
+});
+
+test("pairing over the network: a wrong password, another key, or nothing checked, and nothing is kept", async () => {
+  const board = new NetBoard({ user: "guest", proto: 4, build: "814" }).start();
+  const e1 = await rejects(pairOverNetwork(FOUND, { user: "root", password: "nope" }, { core: netCore(board) }), RpcError);
+  ok(/turned the password away/.test(e1.message), e1.message);
+  const e2 = await rejects(pairOverNetwork({ ...FOUND, fingerprint: "SHA256:" + "A".repeat(43) }, { user: "root", password: "rootpw" }, { core: netCore(board) }), RpcError);
+  ok(/password was not sent/.test(e2.message), e2.message);
+  const e3 = await rejects(pairOverNetwork({ ...FOUND, fingerprint: null }, { user: "root", password: "rootpw" }, { core: netCore(board) }), RpcError);
+  ok(/host key was not seen/.test(e3.message), e3.message);
+  await rejects(pairOverNetwork(FOUND, { user: "root", password: "" }, { core: netCore(board) }), RpcError);
+  ok(!board.files.has("/home/root/.ssh/authorized_keys"), "no key went in");
+  board.stop();
+});
+
+test("pairing over the network: a board whose key is not the one checked is refused after signing in too", async () => {
+  // The app pinned what it was told; this board then names another key itself.
+  const board = new NetBoard({ user: "guest", proto: 4, build: "814" }).start();
+  const other = "SHA256:" + "B".repeat(43);
+  board.command = async function (a) { if (a.join(" ") === "ssh server fingerprint") { this.out("256 " + other + " (ECDSA)\n"); return 0; } return NetBoard.prototype.command.call(this, a); };
+  const e = await rejects(pairOverNetwork({ ...FOUND, fingerprint: FP }, { user: "root", password: "rootpw" }, { core: netCore(board) }), RpcError);
+  ok(/not the .* that was checked/.test(e.message), e.message);
+  board.stop();
+});
+
+test("the scan comes from the app, and a browser says it cannot", async () => {
+  const core = { async invoke(cmd) { eq(cmd, "ssh_scan"); return [FOUND]; } };
+  eq(await scanBoards(core), [FOUND]);
+  const e = await rejects(scanBoards(null), RpcError);
+  ok(/needs RPC Studio for the desktop/.test(e.message), e.message);
+  eq(shortFingerprint(FP), "SHA256:pvg060…+m60");
+  eq(shortFingerprint(null), "");
 });
 
 run();

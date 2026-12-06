@@ -47,8 +47,9 @@ python3 rpc.py info          # or: python3 -m rpctool info
 
 ## The desktop app
 
-`web/` is the device tool as a page: Connect, Terminal, Files, Run, Packages,
-Firmware and Device, over the same link protocol (`web/js/link.js`). In Chrome or
+`web/` is the device tool as a page: Home, Connect, Terminal, Files, Run, Packages,
+Firmware, Device and Settings, over the same link protocol (`web/js/link.js`), drawn
+the way Orbit is (titled boxes, a rail of tiles, a status line, and Orbit's themes). In Chrome or
 Edge it uses Web Serial; the RPCortex site serves a copy
 (`tools/sync-studio.sh` in the site's repository copies it from here, to rpc.novalabs.app/studio/).
 
@@ -66,16 +67,29 @@ before the first run. On Linux the account needs to be in the `dialout` group (o
 
 What the page is allowed is kept small. It can call the serial commands (list ports,
 open one, write, set DTR and RTS, close), the Wi-Fi ones (this computer's public
-key, the paired boards, open one of them, write, close), and save a file through the
-system's Save dialog. A port can be opened only by a path the system lists as a
-serial port, and an SSH connection only to a board in the app's paired list, and only
-once it has shown the host key pinned for it. The SSH connections are the app's, not the page's: the page's
+key, the paired boards, find boards on the network, open one of them, write, close),
+read and change its settings, and save a file through the system's Save dialog. A
+port can be opened only by a path the system lists as a serial port, and an SSH
+connection only once the board has shown the host key pinned for it: a paired
+board's, or, to pair one found on the network, the key the person was shown and
+checked. The SSH connections are the app's, not the page's: the page's
 content security policy still lets it load only its own files and reach only the
 RPCortex release files (`raw.githubusercontent.com`); xterm.js ships inside it
 (`web/vendor/xterm`, the same files as the pinned CDN copy, checked against the same
-hashes). The app keeps the theme, and for Wi-Fi its SSH key and the paired boards
-in its data folder (`ssh_key`, readable by the account only, and
-`wifi-boards.json`); the private key never goes to the page.
+hashes). For Wi-Fi the app keeps its SSH key and the paired boards in its data
+folder (`ssh_key`, readable by the account only, and `wifi-boards.json`); the
+private key never goes to the page.
+
+Its settings (the theme, the account to log in as, reconnecting to the last board
+at start, and animations) are on the Settings tile, and live in the file the terminal
+program uses too, `rpc-tui/config.json` in the system's settings folder
+(`~/.config` on Linux, `~/Library/Application Support` on a Mac, `%APPDATA%` on
+Windows). Orbit's settings for RPCortex Studio change the same file, and a running
+app picks a change up within a few seconds. Started with `--theme <name>` (as Orbit
+does when it opens it in Orbit's theme), it uses that theme until one is chosen.
+In a browser the settings stay in that browser. On Linux the window takes the app's
+id, `app.novalabs.rpcstudio`, as its Wayland app id and X11 class, which is what
+the desktop matches to the apps-menu entry and its icon.
 
 Building it needs Rust, Node (for the Tauri CLI) and, on Linux, the WebKitGTK 4.1
 development package:
@@ -97,7 +111,11 @@ With `RPC_TEST_WIFI=1` as well, and the board on Wi-Fi, it runs
 over Wi-Fi, runs `ver`, sends and fetches 64 KB, checks that another host key and an
 unpaired board are refused, and takes the key off the board again. `RPC_TEST_KEEP=1`
 leaves it paired, for `RPC_TEST_UI=1`, which clicks through the Wi-Fi buttons in the
-real page.
+real page. With no cable at all, `RPC_TEST_NET=<address> RPC_TEST_USER=<account>
+RPC_TEST_PASSWORD=<its password> cargo run --example e2e` finds the boards on the
+network, pairs that one through the pairing window, connects with the key, runs a
+command, and takes the key off again. `cargo run --example shots` takes screenshots
+of the real window.
 
 A release tag `vX.Y.Z` must match both `rpctool/__init__.py` (`__version__`) and
 `desktop/src-tauri/Cargo.toml` (`version`): the release checks each and stops if
@@ -114,15 +132,29 @@ The desktop app reaches a Pico W or Pico 2 W on the same network over SSH, the w
 the phone app does, on firmware v2.0.700 or later (LINK.md, "Over SSH", in the
 RPCortex repository).
 
-1. Connect over the cable, open the Device tab, and choose **Pair this computer for
-   Wi-Fi**. The board needs to be on Wi-Fi; pairing switches its SSH server on if it
-   is off (that needs sudo). The board takes this computer's SSH key for the
-   signed-in account (`~/.ssh/authorized_keys`), and the app keeps the board's
-   address, port and SSH host key.
-2. From then on, **Connect over Wi-Fi** on the Connect tab, cable or not. There is
-   no login to type: the key signs in as the paired account.
+1. Pair it once, either way:
+   - **With no cable**: on the Connect tab, **Find boards on this network**. The app
+     knocks on port 22 across this computer's own networks (a /24 at most, leaving out
+     container and VPN interfaces, the same rules as `rpc devices`) and lists every
+     board whose SSH server greets as RPCortex, with its host key's fingerprint, in a
+     second or two. It sends nothing to anything else. **Pair** shows that
+     fingerprint in full: check it against `ssh server fingerprint` on the board, then
+     type the account and its password. The app signs in with them once, only to that
+     host key, gives the board this computer's key for that account, and closes that
+     session. The password is not kept.
+   - **Over the cable**: open the Device tab and choose **Pair this computer for
+     Wi-Fi**. The board needs to be on Wi-Fi; pairing switches its SSH server on if
+     it is off (that needs sudo).
 
-The board is known by its host key, pinned at pairing over the cable: anything else
+   Either way the board takes this computer's SSH key for the account
+   (`~/.ssh/authorized_keys`), and the app keeps the board's address, port and SSH
+   host key. The board's SSH server needs to be on (`sudo ssh server on`) for it to
+   be found.
+2. From then on, **Connect over Wi-Fi** on the Connect tab, cable or not. There is
+   no login to type: the key signs in as the paired account. A paired board that the
+   scan finds at a new address has its pairing moved there.
+
+The board is known by its host key, pinned at pairing: anything else
 at that address is turned away during the key exchange, before this computer's key
 is offered or a byte of the link is sent. Files, Run, Packages and Device work over
 it; the Terminal does not, since the board runs link mode only on that connection.
@@ -130,8 +162,8 @@ it; the Terminal does not, since the board runs link mode only on that connectio
 **Forget** with the board on the cable takes this computer's key off it; otherwise
 the key stays there until it is removed from `~/.ssh/authorized_keys`.
 
-A browser cannot open an SSH connection, so the browser tool offers Bluetooth
-instead, and says so.
+A browser cannot open an SSH connection or look around the network, so the browser
+tool offers Bluetooth instead, and says so.
 
 ### Over Bluetooth, in a browser
 

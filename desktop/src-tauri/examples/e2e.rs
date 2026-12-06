@@ -12,13 +12,26 @@
 //! RPC_TEST_KEEP=1 leaves the key on the board, for `cargo test -- --ignored real_board`,
 //! and for RPC_TEST_UI=1 next, which clicks through the Wi-Fi buttons in the real page
 //! (web/test/desktop/ui-e2e.js): the pairing on Device, then Connect over Wi-Fi.
+//!
+//! With RPC_TEST_NET=host it needs no cable: it runs web/test/desktop/netpair-e2e.js
+//! in the real page, which finds the boards on the network, pairs the one at that
+//! address through the dialog (account RPC_TEST_USER, password RPC_TEST_PASSWORD,
+//! which reaches the page through eval and never a URL), connects with the key, runs
+//! a command, and takes the key off the board again. The settings file is one of
+//! its own, in the same folder as the key.
+//!
+//!     RPC_TEST_NET=10.1.1.17 RPC_TEST_USER=dash RPC_TEST_PASSWORD=... xvfb-run cargo run --example e2e
 
 use std::time::{Duration, Instant};
 use rpc_studio_lib::serial::percent_decode;
 use tauri::Manager;
 
 fn main() {
-    let port = std::env::var("RPC_TEST_PORT").expect("RPC_TEST_PORT names the board's port");
+    let net = std::env::var("RPC_TEST_NET").ok().filter(|h| !h.is_empty());
+    let port = match &net {
+        Some(_) => String::new(),
+        None => std::env::var("RPC_TEST_PORT").expect("RPC_TEST_PORT names the board's port (or RPC_TEST_NET an address)"),
+    };
     let port = std::fs::canonicalize(&port).map(|p| p.display().to_string()).unwrap_or(port);
     let wifi = std::env::var("RPC_TEST_WIFI").is_ok_and(|v| v == "1");
     let keep = std::env::var("RPC_TEST_KEEP").is_ok_and(|v| v == "1");
@@ -26,13 +39,27 @@ fn main() {
     let dir = std::env::var("RPC_TEST_SSH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("rpc-studio-e2e-wifi"));
-    if wifi || ui {
+    if wifi || ui || net.is_some() {
         println!("Wi-Fi key and pairings in {}", dir.display());
     }
-    rpc_studio_lib::builder_with(rpc_studio_lib::ssh::Wifi::at(dir))
+    let settings = rpc_studio_lib::config::Settings::at(dir.join("rpc-tui").join("config.json"));
+    rpc_studio_lib::builder_at(rpc_studio_lib::ssh::Wifi::at(dir), settings)
         .setup(move |app| {
             let w = app.get_webview_window("main").expect("the main window");
-            if ui {
+            let ui = ui || net.is_some();
+            if let Some(host) = &net {
+                let user = std::env::var("RPC_TEST_USER").unwrap_or_else(|_| "dash".into());
+                let password = std::env::var("RPC_TEST_PASSWORD").expect("RPC_TEST_PASSWORD, the account's password");
+                let script = format!(
+                    "window.__E2E_NET__ = {{ host: {host:?}, user: {user:?}, password: {password:?} }};\n{}",
+                    include_str!("../../../web/test/desktop/netpair-e2e.js")
+                );
+                let w2 = w.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let _ = w2.eval(&script);
+                });
+            } else if ui {
                 // The page itself, as it opens; the clicks are evaluated into it once it
                 // has drawn (eval is the app's, so the page's content policy still holds
                 // for everything the page does).
