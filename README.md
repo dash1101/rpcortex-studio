@@ -266,6 +266,58 @@ including after an error or Ctrl+C. Lines the device's background services
 print while `rpc` works are shown on stderr as `[device] ...`; `-q` hides them
 and the progress bars.
 
+## Every board at once
+
+`rpc devices` (or `rpc list`) lists every board this computer can reach, numbered:
+
+```
+$ rpc devices
+Looking for boards on 192.168.1.0/24 (253 addresses)...
+#   VIA  PORT / ADDRESS  BOARD    FIRMWARE       ACCOUNT
+1   usb  /dev/ttyACM0    pico2    v2.0.823-beta  dash     RPCortex  serial CA1AD872F9D9CC80
+2   esp  /dev/ttyACM4    -        -              -        CH343, maybe an ESP32  serial 5A4B073339
+3*  ssh  192.168.1.40    -        -              root     SSH-2.0-RPCortex_2
+```
+
+- **On USB**, every RPCortex console and every USB-serial chip an ESP32 may sit behind
+  (a CH343, CP210x and the like), from what the USB descriptors say. No port is opened:
+  asking a board what it is means typing at its console, which would stop whatever it is
+  running or type into its login prompt. A port another program has open says so
+  (`in use (esptool, pid 4242)`, on Linux).
+- **On the network**, the boards with Wi-Fi and their SSH server on. Boards do not announce
+  themselves, but their SSH server greets every connection with `SSH-2.0-RPCortex_2`
+  before anything is sent to it, so `rpc` connects to port 22 on each address of the
+  networks this computer is on, reads that line and closes, about two seconds for a
+  home network. A board counts each of these against its limit of new SSH
+  connections (six in 30 seconds from one address), so it is a look, not a watch.
+  `--subnet 192.168.1.0/24` looks somewhere else, `--no-scan` not at all,
+  `--timeout` gives each address longer to answer.
+- **Remembered**: every board `rpc connect` opened, with the account used, and what rpc
+  saw about it (the board, firmware and account from `rpc info` and the other commands,
+  or from the console's prompt and `ver`). They are kept in `devices.json` in rpc's
+  settings folder (beside the TUI's), and listed even when not found now. A USB board is
+  known by its serial number, so it is the same board on whichever port it comes back.
+
+`--json` gives the same list to a script.
+
+`rpc connect` opens one: `rpc connect 3`, a name (`rpc connect CC80`, a piece of a serial
+number, or a board name), an address (`rpc connect root@192.168.1.40`,
+`192.168.1.40:2222`) or a port. With nothing named it lists them and asks, and plain `rpc`
+in a terminal does the same. The board chosen last time is the default (`*`), so Enter
+opens it again.
+
+- **A USB board** opens its console, as `rpc term` does (Ctrl+] leaves). When it
+  restarts (`reboot`, `update`) the terminal waits for it to come back, on whichever port,
+  and carries on (`--wait` seconds, 120 by default).
+- **An ESP32** on its USB-serial chip opens the same way, without resetting it. Its port
+  stays open through a restart, so the terminal says the board restarted and carries on.
+  On Linux, a port another program has open (esptool, mid-flash) is left alone;
+  Windows lets only one program open a port in any case.
+- **A network board** is an SSH login through the system's `ssh`, as `rpc ssh` does,
+  logging back in by itself after a restart. The account is asked for, the one used last
+  time being the default (`-u` names one), and the board asks for the password itself.
+  `-o` passes an option to `ssh` (`-o StrictHostKeyChecking=accept-new`).
+
 ## SSH to a wired board
 
 A board plugged in by USB has no network address of its own: the network belongs to the
@@ -308,6 +360,8 @@ Ctrl+C.
 | Command | Example |
 |---|---|
 | `ports` | `rpc ports` lists RPCortex devices and any BOOTSEL drive. |
+| `devices` (or `list`) | `rpc devices` lists every board this computer can reach, on USB and on the network, and the ones it remembers ([above](#every-board-at-once)). |
+| `connect` | `rpc connect 2` opens a board from that list: its console over USB, or an SSH login over the network. Plain `rpc` in a terminal lists them and asks. |
 | `info` | `rpc info` shows the firmware, board, account, memory and storage. |
 | `term` (or `shell`) | `rpc term` is an interactive terminal on the console. Ctrl+] quits. |
 | `ssh` | `rpc ssh root@192.168.1.40` is the system's `ssh`, which logs back in by itself when the board restarts (`reboot`, `update`): the board ends the session saying so, and this waits for it to come back. Arguments after the target go to `ssh` (`rpc ssh root@board -p 2222`). |

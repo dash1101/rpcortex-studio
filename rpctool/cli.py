@@ -13,12 +13,14 @@ import time
 
 from . import __version__
 from . import backup as _backup
+from . import boards as _boards
 from . import bridge as _bridge
 from . import flash as _flash
 from . import gateway as _gateway
 from . import sshre as _sshre
 from . import esp as _esp
 from . import repo as _repo
+from . import scan as _scan
 from . import term as _term
 from . import transport
 from . import web as _web
@@ -135,6 +137,8 @@ class Ctx(object):
                 dev.close()
                 raise
             self.dev = dev
+            if dev.mode == "link":
+                _remember_hello(path, dev.hello)
             if dev.mode == "legacy":
                 self.note("note: this firmware has no link mode; working through the prompt "
                           "(legacy: no exit status from files, no get, ls or stat)")
@@ -279,6 +283,274 @@ def cmd_term(ctx, a):
     finally:
         t.close()
     return 0
+
+
+# --- every board, and opening one (boards.py, scan.py) ------------------------
+
+def _remember_hello(path, hello):
+    """Keep what a link connection said about a USB board, for `rpc devices`,
+    which never asks a board itself. Never in the way of the command."""
+    try:
+        _boards.remember_hello(_usb_serial(path), hello)
+    except Exception:
+        pass
+
+
+def _subnets(a):
+    nets = []
+    for item in getattr(a, "subnet", None) or []:
+        for part in item.split(","):
+            if part.strip():
+                try:
+                    nets.append(_scan.parse_subnet(part.strip()))
+                except ValueError as e:
+                    raise RpcError(str(e))
+    return nets or None
+
+
+def _discover(ctx, a, scan=None):
+    scan = (not a.no_scan) if scan is None else scan
+    quiet = getattr(a, "quiet", False) or getattr(a, "json", False)
+    log = None if quiet else ctx.note
+    t0 = time.monotonic()
+    data = _boards.load()
+    rows = _boards.discover(scan=scan, timeout=a.timeout, subnets=_subnets(a), data=data, log=log)
+    if scan and log:
+        log("(looked for {:.1f} s)".format(time.monotonic() - t0))
+    return rows, data
+
+
+def cmd_devices(ctx, a):
+    rows, data = _discover(ctx, a)
+    default = _boards.default_index(rows, data)
+    if a.json:
+        import json
+        out(json.dumps({"boards": [b.as_json() for b in rows],
+                        "default": rows[default].key if default is not None else None},
+                       indent=2))
+        return 0 if rows else 1
+    if not rows:
+        err("No board found: none on USB, none answering on the network"
+            "{}.".format("" if not a.no_scan else " (not looked for, --no-scan)"))
+        return 1
+    for line in _boards.table(rows, default):
+        out(line)
+    if default is not None:
+        ctx.note("* the board chosen last time. 'rpc connect N' opens one.")
+    return 0
+
+
+def _direct_target(text):
+    """A board named by where it is, opened without looking for the others:
+    a serial port, user@host, or an IP address (with :port)."""
+    if _boards.looks_like_port(text):
+        return "port"
+    user, host, _port = _boards.split_target(text)
+    if user is not None:
+        return "net"
+    if re.match(r"^\d+\.\d+\.\d+\.\d+$", host or ""):
+        return "net"
+    return None
+
+
+def _board_for_port(path):
+    for b in _boards.usb_boards():
+        if b.port == path or os.path.realpath(b.port) == os.path.realpath(path):
+            return b
+    b = _boards.Board(_boards.USB, "port:" + path, port=path)
+    b.found = True
+    b.busy = _boards.port_users(path) or None
+    return b
+
+
+def _board_for_host(text, data):
+    user, host, port = _boards.split_target(text)
+    port = port or _scan.SSH_PORT
+    b = _boards.Board(_boards.NET, _boards.net_key(host, port), host=host, ssh_port=port)
+    b.found = True
+    for e in data.get("boards", []):
+        if e.get("key") == b.key:
+            b.merge(e)
+    if user:
+        b.user = user
+        b.named_user = True
+    return b
+
+
+def _pick(ctx, a):
+    """The board `rpc connect` is to open, and the remembered data."""
+    target = a.target or getattr(a, "port", None)
+    if target:
+        kind = _direct_target(target)
+        data = _boards.load()
+        if kind == "port":
+            return _board_for_port(target), data
+        if kind == "net":
+            return _board_for_host(target, data), data
+        if not target.isdigit():
+            # A name: what is plugged in and remembered first, without a scan.
+            rows, data = _discover(ctx, a, scan=False)
+            hits = [b for b in _boards.match(rows, target) if b.found is not False]
+            if len(hits) == 1:
+                return hits[0], data
+        rows, data = _discover(ctx, a)
+        hits = _boards.match(rows, target)
+        if len(hits) == 1:
+            return hits[0], data
+        if not hits:
+            if "." in target or ":" in target:
+                return _board_for_host(target, data), data     # a host name
+            raise RpcError("no board here is called '{}'. 'rpc devices' lists them.".format(target))
+        lines = _boards.table(rows)
+        raise RpcError("'{}' could be any of these; name one by its number:\n  {}".format(
+            target, "\n  ".join(lines[rows.index(b) + 1] for b in hits)))
+    rows, data = _discover(ctx, a)
+    if not rows:
+        raise RpcError("No board found: none on USB, none answering on the network. "
+                       "'rpc connect user@address' opens one by its address.")
+    default = _boards.default_index(rows, data)
+    for line in _boards.table(rows, default):
+        err(line)
+    if not sys.stdin.isatty():
+        raise RpcError("which board? 'rpc connect N' (its number above), a name, a port or an address")
+    b = _boards.choose(rows, default)
+    if b is None:
+        raise RpcError("No board chosen.")
+    return b, data
+
+
+def _account(a, b):
+    """The account for an SSH login: --user, user@ in the target, else asked,
+    defaulting to the one used last time for this board."""
+    if getattr(a, "user", None):
+        return a.user
+    if getattr(b, "named_user", False):
+        return b.user
+    default = b.user or getpass.getuser()
+    if not sys.stdin.isatty():
+        return default
+    sys.stderr.write("Account on {} [{}]: ".format(b.where, default))
+    sys.stderr.flush()
+    line = sys.stdin.readline()
+    if not line:
+        raise RpcError("No account given.")
+    return line.strip() or default
+
+
+class _Watch(object):
+    """The console's bytes on their way to the screen, read in passing: the
+    shell's prompt (user@name:path>) says who is logged in and what the board
+    calls itself, and an ESP32's boot ROM says it restarted, which a USB-serial
+    chip does without its port going away."""
+
+    PROMPT = re.compile(r"(?:^|[\r\n])([A-Za-z0-9_.-]{1,32})@([A-Za-z0-9_.-]{1,40}):[^\r\n]{0,200}?> ")
+    # What `ver` and the login banner print: "RPCortex v2.0.823-beta  (Vela II)",
+    # "Platform: pico2 (RP2350)".
+    VERSION = re.compile(r"RPCortex (v\d+\.\d+[0-9A-Za-z.+-]*)")
+    PLATFORM = re.compile(r"Platform\s*:\s*([A-Za-z0-9_]+)")
+
+    def __init__(self, t, status=None, esp=False):
+        self.t = t
+        self.name = t.name
+        self.status = status or sys.stderr
+        self.esp = esp
+        self.tail = b""
+        self.user = None
+        self.hostname = None
+        self.os = None
+        self.board = None
+
+    def read(self, timeout):
+        data = self.t.read(timeout)
+        if data:
+            seen = self.tail + data
+            if self.esp and seen.find(b"ESP-ROM:", max(0, len(self.tail) - 7)) >= 0:
+                self.status.write("\r\n[rpc] the board restarted. Its USB-serial chip keeps the "
+                                  "port open, so the terminal carries on.\r\n")
+                self.status.flush()
+            text = transport.strip_ansi(seen).decode("utf-8", "replace")
+            for m in self.PROMPT.finditer(text):
+                self.user, self.hostname = m.group(1), m.group(2)
+            for m in self.VERSION.finditer(text):
+                self.os = m.group(1)
+            for m in self.PLATFORM.finditer(text):
+                self.board = m.group(1)
+            self.tail = seen[-512:]
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self.t, name)
+
+
+def _back_on(b, wait):
+    """The board's console again after it went away, found by its serial number;
+    None after `wait` seconds."""
+    end = time.monotonic() + wait
+    time.sleep(1.0)
+    while time.monotonic() < end:
+        try:
+            for p in transport.list_candidates():
+                if (b.serial and p.serial_number == b.serial) or (not b.serial and p.device == b.port):
+                    time.sleep(0.5)            # the port is there a moment before the console
+                    return p.device
+        except RpcError:
+            pass
+        time.sleep(1.0)
+    return None
+
+
+def _open_console(ctx, a, b):
+    if not b.found:
+        raise RpcError("{} is not plugged in{}.".format(
+            b.name or "that board", " (serial {})".format(b.serial) if b.serial else ""))
+    busy = _boards.port_users(b.port)
+    if busy:
+        raise RpcError("{} is in use ({}); not opening it. Try again when that program "
+                       "lets it go.".format(b.port, busy))
+    esp = b.kind == _boards.ESP
+    if b.serial:
+        _boards.remember(b.key, chosen=True, kind=b.kind, serial=b.serial, port=b.port)
+    port = b.port
+    while True:
+        t = _Watch(transport.Transport(transport.open_serial(port), port), esp=esp)
+        try:
+            # An ESP32 here runs RPCortex v1, with no bridge to offer it.
+            gone = _term.run(t, bridge=None if esp else ctx.bridge(term=True))
+        finally:
+            t.t.close()
+            if b.serial and (t.user or t.hostname or t.os or t.board):
+                _boards.remember(b.key, kind=b.kind, serial=b.serial, port=port,
+                                 user=t.user, hostname=t.hostname, os=t.os, board=t.board)
+        if not gone or esp or not a.wait:
+            return 0
+        # A Pico's console goes away when it restarts (reboot, update) and comes
+        # back under the same serial number, perhaps on another port.
+        ctx.note("Waiting up to {:g} s for the board to come back (Ctrl+C stops)...".format(a.wait))
+        try:
+            port = _back_on(b, a.wait)
+        except KeyboardInterrupt:
+            return 0
+        if port is None:
+            err("The board did not come back within {:g} s.".format(a.wait))
+            return 1
+        ctx.note("Back on {}.".format(port))
+
+
+def cmd_connect(ctx, a):
+    b, data = _pick(ctx, a)
+    if b.kind != _boards.NET:
+        return _open_console(ctx, a, b)
+    account = _account(a, b)
+    _boards.remember(b.key, chosen=True, kind=_boards.NET, host=b.host, ssh_port=b.ssh_port,
+                     user=account)
+    ssh_args = []
+    if b.ssh_port != _scan.SSH_PORT:
+        ssh_args += ["-p", str(b.ssh_port)]
+    for opt in a.ssh_option or []:
+        ssh_args += ["-o", opt]
+    ctx.note("ssh {}@{}{}".format(account, b.host, "" if b.ssh_port == _scan.SSH_PORT
+                                  else " -p {}".format(b.ssh_port)))
+    return _sshre.run("{}@{}".format(account, b.host), ssh_args, wait=a.wait or 0)
 
 
 # Commands after which the board restarts by design: losing it then is the
@@ -928,6 +1200,36 @@ def build_parser():
                    help="the board's serial number or a piece of it, or its port "
                         "(the only board attached when left out)")
 
+    def discovery_options(p):
+        p.add_argument("--no-scan", action="store_true",
+                       help="do not look on the network; list USB and remembered boards only")
+        p.add_argument("-t", "--timeout", type=float, default=1.0,
+                       help="how long each network address gets to answer, in seconds (default 1)")
+        p.add_argument("--subnet", action="append", default=None, metavar="CIDR",
+                       help="look here instead of this computer's own networks "
+                            "(192.168.1.0/24; repeat, or a comma list)")
+
+    p = add("devices", cmd_devices,
+            "list every board this computer can reach: on USB, on the network (a short look "
+            "for SSH servers that greet as RPCortex), and remembered ones", aliases=("list",),
+            parent=no_port)
+    discovery_options(p)
+    p.add_argument("--json", action="store_true", help="the list as JSON")
+
+    p = add("connect", cmd_connect,
+            "open a board: its console over USB, or an SSH login over the network. With "
+            "nothing named, list them and ask (plain 'rpc' in a terminal does this too)",
+            parent=no_port)
+    p.add_argument("target", nargs="?", default=None, metavar="N|name|address|port",
+                   help="a number from 'rpc devices', a name (board, serial number or a piece "
+                        "of it), an address (user@host, host:port) or a serial port")
+    discovery_options(p)
+    p.add_argument("-o", dest="ssh_option", action="append", default=None, metavar="OPTION",
+                   help="an option for ssh, as ssh -o takes it (repeat)")
+    p.add_argument("--wait", type=float, default=120,
+                   help="how long to wait for a board that restarts, to carry on with it, in "
+                        "seconds (default 120; 0 does not wait)")
+
     p = add("ssh", cmd_ssh,
             "log in to a board over SSH, and back in by itself when it restarts "
             "(reboot, update); everything else is the system's ssh", parent=no_port)
@@ -1071,10 +1373,15 @@ def main(argv=None, timing=None):
         except (AttributeError, ValueError):
             pass
     ap = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
     a = ap.parse_args(argv)
     if not getattr(a, "func", None):
-        ap.print_help()
-        return 2
+        # Nothing but options: in a terminal, the list of boards and a question
+        # (rpc connect). Anywhere else (a script, a pipe) the help, as before.
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            ap.print_help()
+            return 2
+        a = ap.parse_args(argv + ["connect"])
     ctx = Ctx(a, timing)
     try:
         return a.func(ctx, a) or 0

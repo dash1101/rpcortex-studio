@@ -3,7 +3,9 @@ against a mock device with nothing real reachable."""
 import contextlib
 import io
 import os
+import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                     # the repository
@@ -22,7 +24,7 @@ for p in (ROOT, HERE):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from rpctool import cli, flash, transport  # noqa: E402
+from rpctool import boards, cli, esp, flash, scan, transport  # noqa: E402
 from rpctool.device import Device  # noqa: E402
 from rpctool.link import Timing  # noqa: E402
 
@@ -80,15 +82,24 @@ def no_real_ports():
     env = dict(os.environ)
     env.pop("RPC_PORT", None)
     env.pop("RPC_PASSWORD", None)
+    # The remembered boards (rpc devices, rpc connect): never the real file.
+    scratch = tempfile.mkdtemp(prefix="rpctest-devices-")
+    env["RPC_DEVICES_FILE"] = os.path.join(scratch, "devices.json")
     with mock.patch.dict(os.environ, env, clear=True), \
             mock.patch.object(transport, "open_serial", refuse), \
             mock.patch.object(transport, "touch_1200", refuse), \
             mock.patch.object(transport, "list_candidates", lambda **kw: []), \
+            mock.patch.object(boards, "list_comports", lambda: []), \
+            mock.patch.object(esp, "list_ports", lambda: []), \
+            mock.patch.object(scan, "local_networks", lambda **kw: []), \
             mock.patch.object(flash, "find_drives", lambda: []), \
             mock.patch.object(flash, "bootsel_on_usb", lambda: False), \
             mock.patch("shutil.which", lambda name: None), \
             mock.patch("webbrowser.open", lambda *a, **k: True):
-        yield
+        try:
+            yield
+        finally:
+            shutil.rmtree(scratch, True)
 
 
 def run_cli(dev, argv, env=None):

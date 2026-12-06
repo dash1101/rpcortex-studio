@@ -6,6 +6,14 @@
 
 
 
+## Unreleased
+
+### New
+
+- `rpc devices` (or `rpc list`) lists every board this computer can reach in one numbered table: the RPCortex consoles and possible ESP32 boards on USB, the boards on the network whose SSH server greets as RPCortex (a two-second look at port 22 across this computer's own networks), and the boards it remembers. Nothing is typed at a board to list it. `--no-scan`, `--subnet`, `--timeout` and `--json`.
+- `rpc connect` opens one, by its number, a name, an address or a port: the console for a board on USB (following a Pico through a restart, and an ESP32 without resetting it), an SSH login for one on the network, asking which account with the last one as the default. The choice is remembered, so next time Enter opens it again.
+- Plain `rpc` in a terminal lists the boards and asks which to open. In a script or a pipe it still prints the help, and `rpcortex-studio` with nothing after it still opens the full-screen app.
+
 ## v1.6.2, 2026-12-06
 
 ### Improved

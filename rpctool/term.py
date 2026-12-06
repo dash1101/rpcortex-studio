@@ -162,7 +162,7 @@ class TermBridge(object):
         self.q.put(None)
 
 
-def _pump_device(transport, out, stop, notes, tb=None):
+def _pump_device(transport, out, stop, notes, tb=None, gone=None):
     try:
         while not stop.is_set():
             data = transport.read(0.05)
@@ -174,6 +174,8 @@ def _pump_device(transport, out, stop, notes, tb=None):
                     out.flush()
     except DeviceGone as e:
         notes.append("\r\n[the device went away: {}]\r\n".format(e))
+        if gone is not None:
+            gone.append(True)
         stop.set()
     except Exception as e:  # keep the terminal usable whatever happens
         notes.append("\r\n[stopped reading: {}]\r\n".format(e))
@@ -182,7 +184,9 @@ def _pump_device(transport, out, stop, notes, tb=None):
 
 def run(transport, stdin_fd=None, out=None, status=None, bridge=None):
     """Pass keys and output through until Ctrl+] (or the device goes away).
-    With `bridge`, offer the device this computer's network and answer it."""
+    With `bridge`, offer the device this computer's network and answer it.
+    Returns True when it ended because the device went away (it restarted, or
+    was unplugged), False when the person left."""
     out = out or getattr(sys.stdout, "buffer", sys.stdout)
     status = status or sys.stderr
     status.write("Connected to {}. Ctrl+] to quit.\r\n".format(transport.name))
@@ -191,7 +195,8 @@ def run(transport, stdin_fd=None, out=None, status=None, bridge=None):
     tb = TermBridge(bridge, wire, status) if bridge is not None else None
     stop = threading.Event()
     notes = []
-    reader = threading.Thread(target=_pump_device, args=(transport, out, stop, notes, tb))
+    gone = []
+    reader = threading.Thread(target=_pump_device, args=(transport, out, stop, notes, tb, gone))
     reader.daemon = True
     reader.start()
     if tb is not None:
@@ -213,6 +218,7 @@ def run(transport, stdin_fd=None, out=None, status=None, bridge=None):
             status.write(n)
         status.write("\r\n[left the terminal]\r\n")
         status.flush()
+    return bool(gone)
 
 
 def _keys_posix(wire, stop, fd):
