@@ -6,12 +6,14 @@
 // (read, write, setSink, discard, close, info, onLost), so link.js runs over it
 // unchanged; link mode is already running when it opens (adoptRemoteLink).
 //
-// Pairing happens once, over the cable, the way the phone app does it: this
-// computer's public key goes into the account's ~/.ssh/authorized_keys, and the
-// board's address, port and SSH host key fingerprint are kept by the app. The
-// private key never comes to the page.
+// Pairing happens once, the way the phone app does it: this computer's public key
+// goes into the account's ~/.ssh/authorized_keys, and the board's address, port and
+// SSH host key fingerprint are kept by the app. The private key never comes to the
+// page. It can happen over the cable, or over the network for a board found there
+// (scanBoards): the app opens that one with the account's password, only if it shows
+// the host key the person checked, and the same pairing runs over that session.
 
-import { RpcError, stripAnsi } from "./link.js";
+import { RpcError, stripAnsi, adoptRemoteLink } from "./link.js";
 
 const tauri = () => (typeof window !== "undefined" && window.__TAURI__ && window.__TAURI__.core) || null;
 
@@ -29,6 +31,23 @@ export const wifiRemember = (board, core = tauri()) => core.invoke("ssh_remember
 export const wifiForget = (b, core = tauri()) => core.invoke("ssh_forget", { fingerprint: b.fingerprint, user: b.user });
 /** This computer's public key, as an authorized_keys line (made the first time). */
 export const wifiKey = (core = tauri()) => core.invoke("ssh_key");
+
+/**
+ * Boards on this computer's networks: [{host, port, version, fingerprint, paired}],
+ * `paired` being this computer's pairings with the same host key. The app connects
+ * to port 22 on every address of its own IPv4 networks; a browser cannot.
+ */
+export async function scanBoards(core = tauri()) {
+  if (!core) throw new RpcError("Finding boards on the network needs RPC Studio for the desktop: a browser cannot open a connection to them.");
+  try { return (await core.invoke("ssh_scan")) || []; } catch (e) { throw new RpcError(String((e && e.message) || e)); }
+}
+
+/** "SHA256:pvg0...m60" for a list; the whole one is shown wherever it is checked. */
+export function shortFingerprint(fp) {
+  if (!fp) return "";
+  const b = fp.replace(/^SHA256:/, "");
+  return b.length > 12 ? `SHA256:${b.slice(0, 6)}…${b.slice(-4)}` : fp;
+}
 
 // --- what the board says ------------------------------------------------------------
 
@@ -101,15 +120,16 @@ const enc = new TextEncoder();
  * and port. Switches the SSH server on if it is off (that needs sudo, which the
  * link asks for). Returns the board as the app keeps it.
  */
-export async function pairWifi(link, publicKey, { say = () => {} } = {}) {
+export async function pairWifi(link, publicKey, { say = () => {}, host: reached = null, port: reachedPort = null } = {}) {
   const h = link.hello || {};
   const user = h.user;
   if (!user) throw new RpcError("The board did not say which account is signed in.");
   const can = wifiCapable(h);
   if (!can.ok) throw new RpcError(can.why);
 
+  // Over the network the address is the one it was reached at.
   say("Asking the board for its address...");
-  const host = parseWifiAddress((await link.exec("wifi status")).text);
+  const host = reached || parseWifiAddress((await link.exec("wifi status")).text);
   if (!host) throw new RpcError("The board is not on Wi-Fi. Join a network on it first ('wifi connect'), then pair. A board with no radio connects over the cable only.");
 
   let status = parseSshStatus((await link.exec("ssh server status")).text);
@@ -142,7 +162,36 @@ export async function pairWifi(link, publicKey, { say = () => {} } = {}) {
   if (next !== have) await link.put(enc.encode(next), file);
 
   const name = parseDeviceId((await link.exec("sysinfo")).text) || h.board || host;
-  return { name, host, port: status.port, user, fingerprint, board: h.board || "" };
+  return { name, host, port: reachedPort || status.port, user, fingerprint, board: h.board || "" };
+}
+
+/**
+ * Pair a board found on the network, with no cable: sign in with the account's
+ * password, only to the host key `found.fingerprint` (which the person checked on
+ * the board), put this computer's key in that account's authorized_keys over that
+ * session, and close it. Returns the board for wifiRemember; connect with the key
+ * after. `core` and `publicKey` are the app's (tests give their own).
+ */
+export async function pairOverNetwork(found, { user, password }, { say = () => {}, core = tauri(), publicKey = null, onNoise } = {}) {
+  if (!found || !found.fingerprint) throw new RpcError("The board's host key was not seen, so there is nothing to check it against. Find boards again.");
+  if (!user) throw new RpcError("Type the account to pair as.");
+  if (!password) throw new RpcError("Type the account's password: an account with no password cannot sign in over the network.");
+  const key = publicKey || await wifiKey(core);
+  say(`Signing in to ${found.host} as ${user}...`);
+  const line = new SshLine({ name: found.host, host: found.host, port: found.port || 22, user, fingerprint: found.fingerprint }, core);
+  await line.openWithPassword(password);
+  let b;
+  try {
+    const link = await adoptRemoteLink(line, { onNoise });
+    b = await pairWifi(link, key, { say, host: found.host, port: found.port || 22 });
+    if (b.fingerprint !== found.fingerprint) {
+      throw new RpcError(`The board says its host key is ${b.fingerprint}, not the ${found.fingerprint} that was checked. Nothing is kept: find boards again.`);
+    }
+    try { await link.bye(); } catch (e) { /* closing anyway */ }
+  } finally {
+    await line.close();
+  }
+  return b;
 }
 
 /** Take `publicKey` out of the account's authorized_keys again. True if it was there. */
@@ -175,7 +224,17 @@ export class SshLine {
   }
 
   /** Connect to the paired board, by its pinned host key and account. */
-  async open() {
+  open() {
+    return this._open("ssh_open", { fingerprint: this.board.fingerprint, user: this.board.user });
+  }
+
+  /** Pairing over the network: the account's password, to the checked host key only. */
+  openWithPassword(password) {
+    const b = this.board;
+    return this._open("ssh_open_password", { host: b.host, port: b.port || 22, user: b.user, password, fingerprint: b.fingerprint });
+  }
+
+  async _open(cmd, args) {
     const { Channel } = this.core;
     const data = new Channel();
     const state = new Channel();
@@ -184,7 +243,7 @@ export class SshLine {
     // would not run link mode, with its words).
     state.onmessage = (why) => this._gone(why);
     try {
-      this.id = await this.core.invoke("ssh_open", { fingerprint: this.board.fingerprint, user: this.board.user, onData: data, onState: state });
+      this.id = await this.core.invoke(cmd, { ...args, onData: data, onState: state });
     } catch (e) {
       throw new RpcError(String((e && e.message) || e));
     }

@@ -68,6 +68,7 @@ async function xterm(container, onKeys) {
     clear: () => term.clear(),
     focus: () => term.focus(),
     fit: refit,
+    retheme: () => { term.options.theme = theme(); },
   };
 }
 

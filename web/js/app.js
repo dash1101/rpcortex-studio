@@ -9,7 +9,9 @@ import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./seria
 import { tauriPresent, tauriSerial } from "./tauriserial.js";
 import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
-import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint } from "./wifi.js";
+import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint,
+  scanBoards, pairOverNetwork, shortFingerprint } from "./wifi.js";
+import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard } from "./settings.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -42,6 +44,11 @@ const S = {
   remote: null,       // "ble" or "wifi" when there is no cable: link mode only
   wifiFp: null,       // the cabled board's SSH host key, read for "paired already"
   lastWifi: null,     // the board last reached over Wi-Fi, for Reconnect
+  store: null,        // where the settings are kept (settings.js)
+  kept: null,         // what the store last said: {settings, stamp, path, dataDir, launchTheme}
+  launchTheme: null,  // the theme the app was started in, until the saved one changes
+  watch: null,
+  found: [],          // boards the last network scan found
 };
 
 const REMOTE_NAME = { ble: "Bluetooth", wifi: "Wi-Fi" };
@@ -65,10 +72,23 @@ function human(n) {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
+// The status line along the bottom, as in Orbit: the last thing that happened.
+function say(text, kind = "") {
+  const m = $("#msg");
+  if (!m) return;
+  m.textContent = "> " + text;
+  m.className = kind;
+  void m.offsetWidth;            // start the flash again
+  m.classList.add("fresh");
+  clearTimeout(say.t);
+  if (kind !== "err") say.t = setTimeout(() => { m.textContent = "> ready"; m.className = ""; }, 8000);
+}
+
 function toast(text, bad = false) {
   const t = el("div", { class: "toast" + (bad ? " bad" : "") }, text);
   $("#toasts").append(t);
-  setTimeout(() => t.remove(), bad ? 9000 : 4500);
+  say(text, bad ? "err" : "");
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, bad ? 9000 : 4500);
 }
 
 function explain(e) {
@@ -134,6 +154,7 @@ const MODE_TEXT = {
 };
 
 function setMode(m) {
+  if (m !== S.mode && m !== "switching") say(m === "off" ? "not connected" : MODE_TEXT[m].toLowerCase(), m === "legacy" ? "err" : m === "off" ? "" : "ok");
   S.mode = m;
   document.body.dataset.mode = m;
   $("#conn-mode").textContent = MODE_TEXT[m];
@@ -257,9 +278,12 @@ const needLink = () => switchTo("link");
 function askLogin(why) {
   const d = $("#login");
   const user = $("#login-user"), pass = $("#login-pass"), err = $("#login-error");
+  const account = S.kept ? S.kept.settings.account : "";
+  // Settings' "Log in as" guest: no question at all, unless guest was just refused.
+  if (account === "guest" && !why) return Promise.resolve({ user: "guest", password: "" });
   err.hidden = !why;
   err.textContent = why || "";
-  user.value = (S.cred && S.cred.user !== "guest" && S.cred.user) || user.value || "";
+  user.value = (S.cred && S.cred.user !== "guest" && S.cred.user) || (account !== "guest" && account) || user.value || "";
   pass.value = "";
   return new Promise((resolve) => {
     const enter = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); d.close("ok"); } };
@@ -274,8 +298,8 @@ function askLogin(why) {
     }, { once: true });
     d.returnValue = "";
     d.showModal();
-    user.focus();
-    user.select();
+    // The account is known: straight to its password.
+    if (user.value) pass.focus(); else { user.focus(); user.select(); }
   });
 }
 
@@ -319,6 +343,8 @@ async function openPort(port) {
   S.port = port;
   S.lastWifi = null;
   S.line = line;
+  const pi = port.getInfo ? port.getInfo() : {};
+  if (Number.isInteger(pi.usbVendorId) && Number.isInteger(pi.usbProductId)) rememberBoard({ kind: "usb", vid: pi.usbVendorId, pid: pi.usbProductId });
   // The network bridge (LINK.md protocol 3): a board with no network of its
   // own can fetch through this page. The offer is two control bytes that any
   // firmware without the bridge ignores.
@@ -515,6 +541,7 @@ async function showPane(name) {
   clearError(name);
   try {
     if (name === "home") { await S.home.show(); return; }
+    if (name === "settings") { renderSettings(); return; }
     // These two show the release and the index with no device at all.
     if (name === "firmware" && !S.line) { await S.fw.show(); return; }
     if (name === "packages" && !S.line) { await S.pk.show(); return; }
@@ -555,30 +582,153 @@ function tabKeys(e) {
   showPane(tabs[j].dataset.pane);
 }
 
-// --- colours ----------------------------------------------------------------------
+// --- colours and settings -----------------------------------------------------------
 
-// Orbit's themes (css/themes.css), in Orbit's order. "auto" follows the system:
-// tui when it is dark, paper when it is light.
-const THEME_KEY = "rpc-web-theme";
-const THEMES = ["auto", "tui", "phosphor", "amber", "ember", "frost", "lilac", "mono", "ocean", "paper"];
-let themeChoice = "auto";
+// Orbit's themes (css/themes.css). With none chosen, the system's light or dark:
+// paper or tui. Chosen in Settings (or with t, or the tag at the top), kept with
+// the other settings (settings.js): in the desktop app, in the file Orbit and the
+// terminal program use too.
+function systemDark() { return !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches; }
 
-function applyTheme() {
-  const dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = themeChoice === "auto" ? (dark ? "tui" : "paper") : themeChoice;
+function applyLook() {
+  const saved = S.kept ? S.kept.settings.theme : null;
+  const t = pickTheme({ saved, launch: S.launchTheme, systemDark: systemDark() });
+  document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.motion = S.kept && S.kept.settings.motion === false ? "off" : "on";
+  const chosen = S.launchTheme || saved;
+  const b = $("#btn-theme");
+  b.textContent = "theme · " + (chosen ? THEME_NAMES[chosen] : "auto");
+  b.setAttribute("aria-label", chosen ? `Theme: ${THEME_NAMES[chosen]}. The next one.` : "Theme: follow the system. The next one.");
+  if (S.term && S.term.retheme) S.term.retheme();
+  if (S.pane === "settings") renderSettings();
 }
 
-function setTheme(t) {
-  // The old switch saved "light" and "dark": they become paper and tui.
-  if (t === "light") t = "paper";
-  if (t === "dark") t = "tui";
-  if (!THEMES.includes(t)) t = "auto";
-  themeChoice = t;
-  applyTheme();
-  const b = $("#btn-theme");
-  b.textContent = t === "auto" ? "Auto" : t[0].toUpperCase() + t.slice(1);
-  b.setAttribute("aria-label", t === "auto" ? "Theme: follow the system" : `Theme: ${t}`);
-  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* private window */ }
+// Save a change to the settings, and draw what the store then holds.
+async function saveSettings(patch, what) {
+  try {
+    const r = await S.store.save(patch);
+    if (S.watch) S.watch.seen(r);
+    S.kept = r;
+    applyLook();
+    if (what) say(what, "ok");
+  } catch (e) {
+    say(`Could not save the settings: ${explain(e)}`, "err");
+    toast(`Could not save the settings: ${explain(e)}`, true);
+  }
+}
+
+function chooseTheme(t) {
+  S.launchTheme = null;        // a choice made here is the one from now on
+  return saveSettings({ theme: t }, "theme · " + (t ? THEME_NAMES[t] : "auto"));
+}
+
+function nextTheme() {
+  const all = [null, ...THEMES];
+  const cur = S.launchTheme || (S.kept ? S.kept.settings.theme : null);
+  return chooseTheme(all[(all.indexOf(cur) + 1) % all.length]);
+}
+
+// Settings changed elsewhere (Orbit, the terminal program): take them as they are.
+function settingsChanged(next, prev) {
+  if (next.settings.theme !== prev.settings.theme) S.launchTheme = null;
+  S.kept = next;
+  applyLook();
+  say("settings changed in Orbit or the terminal program: applied", "ok");
+}
+
+const THEME_PREVIEW = (t) => {
+  const probe = el("div", { "data-theme": t, style: "display:none" });
+  document.body.append(probe);
+  const cs = getComputedStyle(probe);
+  const v = (k) => cs.getPropertyValue("--" + k).trim();
+  const tk = { bg: v("bg"), line: v("line"), accent: v("accent"), ok: v("ok"), text: v("text") };
+  probe.remove();
+  return tk;
+};
+
+function themeCard(t) {
+  const on = (S.launchTheme || (S.kept && S.kept.settings.theme) || null) === t;
+  const pv = el("div", { class: "pv" });
+  const paint = (tk, x0 = 0, w = 100) => {
+    const i = (style) => { const e = el("i"); e.setAttribute("style", style); pv.append(e); };
+    i(`left:${x0}%;top:0;width:${w}%;height:100%;background:${tk.bg}`);
+    i(`left:calc(${x0}% + 8px);top:9px;width:26px;height:26px;background:${tk.accent}`);
+    i(`left:calc(${x0}% + 28px);top:29px;width:9px;height:9px;background:${tk.ok};outline:2px solid ${tk.bg}`);
+    i(`left:calc(${x0}% + 44px);top:11px;width:calc(${w}% - 54px);height:5px;background:${tk.text};opacity:.85`);
+    i(`left:calc(${x0}% + 44px);top:23px;width:calc(${w * 0.6}% - 30px);height:5px;background:${tk.line}`);
+    i(`left:calc(${x0}% + 44px);top:35px;width:calc(${w * 0.35}% - 16px);height:5px;background:${tk.accent}`);
+    return tk;
+  };
+  if (t) { const tk = paint(THEME_PREVIEW(t)); pv.style.borderColor = tk.line; }
+  else { paint(THEME_PREVIEW("tui"), 0, 50); paint(THEME_PREVIEW("paper"), 50, 50); pv.style.borderColor = "var(--line)"; }
+  return el("button", { type: "button", role: "radio", "aria-checked": String(on), title: t ? `Theme: ${THEME_NAMES[t]}` : "Auto: follow the system, dusk when it is dark and paper when it is light",
+      onclick: () => chooseTheme(t).then(() => { const b = $(`#set-themes [data-t="${t || "auto"}"]`); if (b) b.focus(); }), "data-t": t || "auto" },
+    pv, (on ? "(•) " : "( ) ") + (t ? THEME_NAMES[t] : "auto"));
+}
+
+function setSwitch(btn, on) {
+  const was = btn.getAttribute("aria-checked") === "true";
+  btn.setAttribute("aria-checked", String(on));
+  btn.textContent = on ? "on" : "off";
+  if (was !== on) { btn.classList.remove("ticked"); void btn.offsetWidth; btn.classList.add("ticked"); }
+}
+
+// Settings: the theme, the account, reconnecting, animations, and where it all is.
+function renderSettings() {
+  if (!S.kept) return;
+  const k = S.kept.settings;
+  const themes = $("#set-themes");
+  const focused = document.activeElement && themes.contains(document.activeElement) ? document.activeElement.dataset.t : null;
+  themes.replaceChildren(themeCard(null), ...THEMES.map(themeCard));
+  if (focused) { const b = themes.querySelector(`[data-t="${focused}"]`); if (b) b.focus(); }
+  const acc = $("#set-account");
+  if (document.activeElement !== acc) acc.value = k.account;
+  setSwitch($("#set-reconnect"), k.reconnect);
+  setSwitch($("#set-motion"), k.motion);
+  const dl = $("#set-where");
+  dl.textContent = "";
+  const row = (a, b) => dl.append(el("dt", {}, a), el("dd", {}, b));
+  if (S.store.kind === "file") {
+    row("Settings", S.kept.path || "");
+    if (S.kept.dataDir) row("Wi-Fi key and paired boards", S.kept.dataDir);
+    row("Bluetooth pairings, last board, Run history", "the app's own web storage");
+    $("#set-shared").textContent = "The settings file is shared with the terminal program (rpc tui) and with Orbit: RPCortex Studio's settings in Orbit change it too, and a change made there reaches this window within a few seconds." +
+      (S.launchTheme ? ` Opened in Orbit's theme (${THEME_NAMES[S.launchTheme]}); choosing one here keeps that one instead.` : "");
+  } else {
+    row("Settings, Bluetooth pairings, last board, Run history", "this browser's own storage, for this page");
+    $("#set-shared").textContent = "Nothing leaves this browser. RPC Studio for the desktop keeps its settings in a file it shares with Orbit and the terminal program.";
+  }
+}
+
+// --- keys ------------------------------------------------------------------------------
+
+// Orbit's keys, wherever typing does not go somewhere else: a text field, the
+// Terminal, an open dialog.
+const PANE_ORDER = () => [...document.querySelectorAll(".tabs button[data-pane]")].map((b) => b.dataset.pane);
+
+function typingInto(t) {
+  if (!t || !t.closest) return false;
+  if (document.querySelector("dialog[open]")) return true;
+  return !!(t.isContentEditable || t.closest("input, textarea, select, #term, .term"));
+}
+
+function doKey(k) {
+  const order = PANE_ORDER();
+  const i = order.indexOf(S.pane);
+  if (k === "j" || k === "k") {
+    const j = (i + (k === "j" ? 1 : -1) + order.length) % order.length;
+    showPane(order[j]);
+    const b = document.querySelector(`.tabs [data-pane="${order[j]}"]`);
+    if (b) b.focus();
+  } else if (/^[1-8]$/.test(k)) showPane(order[+k - 1]);
+  else if (k === ",") showPane("settings");
+  else if (k === "t") nextTheme();
+  else if (k === "?") showKeys();
+}
+
+function showKeys() {
+  ask({ title: "keys", ok: "Close",
+    body: "j / k: the next or previous pane\n1 to 8: Home, Connect, Terminal, Files, Run, Packages, Firmware, Device\n,: Settings\nt: the next theme\n?: this list\n\nArrow keys move along the rail when it has the focus. In a text field or the Terminal, keys are typed there instead." });
 }
 
 // --- files ------------------------------------------------------------------------
@@ -905,7 +1055,7 @@ async function renderWifi() {
   const boards = await wifiBoards();
   const list = $("#wifi-list");
   list.textContent = "";
-  if (!boards.length) list.append(el("li", { class: "empty" }, "No board is paired yet. Connect one over the cable, then pair it on the Device tab."));
+  if (!boards.length) list.append(el("li", { class: "empty" }, "No board is paired yet. Find one on the network above, or connect one over the cable and pair it on the Device tab."));
   for (const b of boards) {
     const where = `${b.user}@${b.host}` + (b.port !== 22 ? `:${b.port}` : "");
     list.append(el("li", {}, el("span", {}, b.name), el("span", { class: "hint" }, where),
@@ -922,6 +1072,18 @@ async function connectWifi(b) {
   // One host tool at a time, across the cable and SSH: the cable lets go first.
   if (S.line) await disconnect();
   $("#connect-status").textContent = `Connecting to ${b.name} over Wi-Fi (${b.host})...`;
+  say(`connecting to ${b.name} over Wi-Fi (${b.host})`);
+  // A session that just ended (pairing's, or the cable's) can hold link mode for a
+  // moment: "already running" is waited out, a few times.
+  for (let tries = 0; ; tries++) {
+    try { return await connectWifiOnce(b); } catch (e) {
+      if (tries >= 3 || !/already running/.test(explain(e))) throw e;
+      await sleep(1500);
+    }
+  }
+}
+
+async function connectWifiOnce(b) {
   const line = new SshLine(b);
   await line.open();
   S.port = null;
@@ -939,8 +1101,10 @@ async function connectWifi(b) {
   line.onLost = lost;
   if (line.closed) { lost(); return; }
   startKeepalive(line);
+  rememberBoard({ kind: "wifi", fingerprint: b.fingerprint, user: b.user });
   $("#btn-reconnect").hidden = true;
   $("#connect-status").textContent = `Connected to ${b.name} over Wi-Fi, as ${S.link.hello.user}.`;
+  say(`connected to ${b.name} over Wi-Fi, as ${S.link.hello.user}`, "ok");
   if (S.pane === "connect" || S.pane === "home") await showPane("home");
   else if (LINK_PANES.has(S.pane)) await showPane(S.pane);
 }
@@ -1009,6 +1173,142 @@ async function pairWifiNow() {
   st.textContent = `Paired with ${b.name} at ${b.host}, as ${b.user}. Connect over Wi-Fi on the Connect tab, with the cable or without it.`;
 }
 
+// --- boards on the network (desktop app) ------------------------------------------------
+
+async function findBoards() {
+  const btn = $("#btn-scan"), st = $("#scan-status"), list = $("#scan-list");
+  btn.disabled = true;
+  st.textContent = "Looking at port 22 across this computer's networks";
+  st.classList.add("busy");
+  say("looking for boards on this network");
+  const t0 = Date.now();
+  try {
+    S.found = await scanBoards();
+  } catch (e) {
+    st.textContent = explain(e);
+    st.classList.remove("busy");
+    btn.disabled = false;
+    throw e;
+  }
+  st.classList.remove("busy");
+  btn.disabled = false;
+  btn.textContent = "Look again";
+  const n = S.found.filter((f) => !f.busy).length;
+  st.textContent = `${n === 0 ? "No board" : n === 1 ? "One board" : n + " boards"} found in ${((Date.now() - t0) / 1000).toFixed(1)} s.`;
+  say(st.textContent.toLowerCase(), n ? "ok" : "");
+  renderFound();
+  // A paired board found at a new address: its pairing follows it.
+  for (const f of S.found) for (const p of f.paired || []) {
+    if (p.host !== f.host) { await wifiRemember({ ...p, host: f.host, port: f.port }); toast(`${p.name} is at ${f.host} now; its pairing follows it.`); }
+  }
+  renderWifi();
+  list.focus && list.querySelector("button") && list.querySelector("button").focus();
+}
+
+function renderFound() {
+  const list = $("#scan-list");
+  list.textContent = "";
+  if (!S.found.length) {
+    list.append(el("li", { class: "empty" }, "Nothing on this network answered as an RPCortex board. A board needs Wi-Fi joined ('wifi connect') and its SSH server on ('sudo ssh server on'), on the same network as this computer."));
+    return;
+  }
+  for (const f of S.found) {
+    if (f.busy) {
+      list.append(el("li", {}, el("span", { class: "ip" }, f.host),
+        el("span", { class: "what" }, "took the connection and closed it at once: a board with both its SSH sessions in use does that. Look again in a moment."), el("span")));
+      continue;
+    }
+    const paired = f.paired || [];
+    const what = el("span", { class: "what" }, f.version.replace(/^SSH-2\.0-/, ""), " · key ", el("b", { title: f.fingerprint || "" }, shortFingerprint(f.fingerprint) || "not seen"),
+      paired.length ? ` · paired as ${paired.map((p) => p.user).join(", ")}` : "");
+    const go = el("span", { class: "go" });
+    for (const p of paired) {
+      go.append(el("button", { class: "primary", onclick: () => connectWifi({ ...p, host: f.host, port: f.port }).catch((e) => {
+        $("#connect-status").textContent = explain(e); fail(e); }) }, paired.length > 1 ? `Connect as ${p.user}` : "Connect"));
+    }
+    go.append(el("button", { class: paired.length ? "" : "primary", disabled: !f.fingerprint,
+      title: f.fingerprint ? "" : "Its host key was not seen: look again", onclick: () => pairFound(f).catch(fail) },
+      paired.length ? "Pair another account" : "Pair"));
+    list.append(el("li", {}, el("span", { class: "ip" }, f.host), what, go));
+  }
+}
+
+// Pair a board found on the network: show its host key for the person to check
+// against the board's own, ask for the account and its password, then pair over a
+// password session and connect with this computer's key.
+function pairFound(f) {
+  const d = $("#netpair"), form = $("#np-form"), user = $("#np-user"), pass = $("#np-pass");
+  const err = $("#np-error"), st = $("#np-status"), ok = $("#np-ok");
+  $("#np-host").textContent = f.host;
+  $("#np-fp").textContent = f.fingerprint;
+  err.hidden = true;
+  st.textContent = "";
+  const account = S.kept ? S.kept.settings.account : "";
+  user.value = account && account !== "guest" ? account : "";
+  pass.value = "";
+  return new Promise((resolve) => {
+    let busy = false;
+    const end = (v) => { form.removeEventListener("submit", submit); $("#np-cancel").removeEventListener("click", cancel); d.removeEventListener("cancel", esc); pass.value = ""; d.close(); resolve(v); };
+    const cancel = () => { if (!busy) end(null); };
+    const esc = (e) => { if (busy) e.preventDefault(); else { e.preventDefault(); end(null); } };
+    const submit = async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const who = user.value.trim(), pw = pass.value;
+      if (!validAccount(who) || !who) { err.textContent = "That is not an account name."; err.hidden = false; return; }
+      busy = true; ok.disabled = true; err.hidden = true; st.classList.add("busy");
+      try {
+        const b = await pairOverNetwork(f, { user: who, password: pw }, { say: (t) => { st.textContent = t; }, onNoise: noise });
+        pass.value = "";
+        await wifiRemember(b);
+        st.textContent = `Paired with ${b.name}. Connecting with this computer's key...`;
+        end(b);
+        toast(`Paired with ${b.name} at ${b.host}, as ${b.user}. From now on it connects with this computer's key.`);
+        S.found = S.found.map((x) => x.host === f.host ? { ...x, paired: [...(x.paired || []).filter((p) => p.user !== b.user), b] } : x);
+        renderFound();
+        await renderWifi();
+        await connectWifi(b).catch((e2) => { $("#connect-status").textContent = explain(e2); fail(e2); });
+      } catch (e2) {
+        err.textContent = explain(e2);
+        err.hidden = false;
+        st.textContent = "";
+        pass.select();
+      } finally {
+        busy = false; ok.disabled = false; st.classList.remove("busy");
+      }
+    };
+    form.addEventListener("submit", submit);
+    $("#np-cancel").addEventListener("click", cancel);
+    d.addEventListener("cancel", esc);
+    d.showModal();
+    if (user.value) pass.focus(); else user.focus();
+  });
+}
+
+// At start, with "Reconnect to the last board" on: the cable if that board is
+// plugged in (and this browser or app may open it), else the Wi-Fi board.
+async function reconnectAtStart() {
+  if (!S.kept || !S.kept.settings.reconnect || DEMO) return;
+  const last = lastBoard();
+  if (!last) return;
+  try {
+    if (last.kind === "usb" && S.serial) {
+      const ports = await S.serial.getPorts();
+      const port = ports.find((p) => { const i = p.getInfo ? p.getInfo() : {}; return i.usbVendorId === last.vid && i.usbProductId === last.pid; });
+      if (!port) { say("the last board is not plugged in"); return; }
+      say("reconnecting to the last board");
+      await openPort(port);
+    } else if (last.kind === "wifi" && wifiSupported()) {
+      const b = (await wifiBoards()).find((x) => x.fingerprint === last.fingerprint && x.user === last.user);
+      if (!b) return;
+      await connectWifi(b);
+    }
+  } catch (e) {
+    $("#connect-status").textContent = `Could not reconnect to the last board: ${explain(e)}`;
+    say(`could not reconnect to the last board: ${explain(e)}`, "err");
+  }
+}
+
 // --- start ------------------------------------------------------------------------
 
 async function start() {
@@ -1034,14 +1334,34 @@ async function start() {
     else if (!isSecureContext) $("#unsupported-why").textContent = "Serial ports are offered only to a secure page: open this one over https, or as http://localhost.";
   }
 
-  let theme = "auto";
-  try { theme = localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { /* private window */ }
-  setTheme(theme);
-  $("#btn-theme").addEventListener("click", () => {
-    setTheme(THEMES[(THEMES.indexOf(themeChoice) + 1) % THEMES.length]);
-  });
+  // The settings: the desktop app's file, or this browser's storage.
+  S.store = settingsStore({ core: tauriPresent() ? window.__TAURI__.core : null });
+  try { S.kept = await S.store.load(); } catch (e) { S.kept = await settingsStore({ core: null }).load(); S.store = settingsStore({ core: null }); }
+  S.launchTheme = S.kept.launchTheme;
+  applyLook();
+  S.watch = watchSettings(S.store, S.kept, settingsChanged);
+  $("#btn-theme").addEventListener("click", () => nextTheme());
   const mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
-  if (mq && mq.addEventListener) mq.addEventListener("change", applyTheme);
+  if (mq && mq.addEventListener) mq.addEventListener("change", applyLook);
+  const acc = $("#set-account");
+  const saveAccount = () => {
+    const v = acc.value.trim();
+    if (!validAccount(v)) { say("That is not an account name: up to 24 letters, digits and signs, no spaces or slashes.", "err"); return; }
+    if (S.kept && v !== S.kept.settings.account) saveSettings({ account: v }, v ? (v === "guest" ? "log in as guest, without asking" : `log in as ${v}`) : "ask for the account each time");
+  };
+  acc.addEventListener("change", saveAccount);
+  acc.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveAccount(); } });
+  $("#set-reconnect").addEventListener("click", () => { const v = !S.kept.settings.reconnect; saveSettings({ reconnect: v }, "reconnect to the last board · " + (v ? "on" : "off")); });
+  $("#set-motion").addEventListener("click", () => { const v = !S.kept.settings.motion; saveSettings({ motion: v }, "animations · " + (v ? "on" : "off")); });
+  $("#set-keys").addEventListener("click", showKeys);
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typingInto(e.target)) return;
+    if (!/^[jkt,?1-8]$/.test(e.key)) return;
+    e.preventDefault();
+    doKey(e.key);
+  });
+  for (const b of document.querySelectorAll("#keys [data-key]")) b.addEventListener("click", () => doKey(b.dataset.key));
+  $("#btn-scan").addEventListener("click", () => findBoards().catch(fail));
 
   // What the Firmware and Packages panes borrow from the page.
   const ctx = {
@@ -1129,6 +1449,7 @@ async function start() {
   S.term = term;
   if (pending.length) { for (const b of pending) term.write(b); pending.length = 0; }
   await showPane(S.pane);          // Home, drawn with or without a board
+  await reconnectAtStart();
 }
 
 start().catch(fail);

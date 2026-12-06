@@ -61,10 +61,15 @@ export function homePane(ctx) {
     return svg;
   }
 
+  // A gauge starts empty and fills to its value (the width is set a frame later,
+  // so it moves; with animations off it is simply there).
   function gauge(label, v) {
     const pct = v && v.total ? Math.round((v.used * 100) / v.total) : 0;
-    const bar = el("div", { class: "gauge-bar" }, el("span", { style: `width:${pct}%` }));
-    bar.firstChild.dataset.level = pct >= 90 ? "high" : pct >= 75 ? "mid" : "ok";
+    const fill = el("span", { style: "width:0%" });
+    const bar = el("div", { class: "gauge-bar", role: "meter", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) }, fill);
+    fill.dataset.level = pct >= 90 ? "high" : pct >= 75 ? "mid" : "ok";
+    const later = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+    later(() => later(() => { fill.style.width = pct + "%"; }));
     return el("div", { class: "gauge" },
       el("div", { class: "gauge-head" }, el("span", {}, label),
          el("span", { class: "gauge-num" }, v ? `${v.used} / ${v.total} KB` : "—")),
@@ -75,8 +80,8 @@ export function homePane(ctx) {
     const grid = $("#home-tools");
     grid.replaceChildren();
     for (const t of TOOLS) {
-      grid.append(el("button", { class: "tile", type: "button", onclick: () => ctx.showPane(t.pane) },
-        icon(t.icon), el("span", { class: "tile-title" }, t.title), el("span", { class: "tile-note" }, t.note)));
+      grid.append(el("button", { type: "button", onclick: () => ctx.showPane(t.pane) },
+        icon(t.icon), el("span", { class: "launch-title" }, t.title), el("span", { class: "launch-note" }, t.note)));
     }
   }
 
@@ -103,7 +108,7 @@ export function homePane(ctx) {
     const f = facts || {};
     card.append(
       el("div", { class: "home-id" },
-        el("div", { class: "home-board" }, hello.board || "board"),
+        el("div", { class: "home-board" }, el("span", { class: "dot live", "aria-hidden": "true" }), hello.board || "board"),
         el("div", { class: "home-os" }, hello.os ? `${hello.os}${hello.build ? " · build " + hello.build : ""}` : ""),
         el("div", { class: "home-meta" }, [hello.user && `signed in as ${hello.user}`, f.uptime && `up ${f.uptime}`,
                                            f.network && (f.network === "offline" ? "offline" : `on ${f.network}`)]
@@ -125,11 +130,11 @@ export function homePane(ctx) {
       return;
     }
     for (const r of runnable) {
-      grid.append(el("button", { class: "tile small", type: "button", title: `Open ${r.cmd} in the Terminal`,
+      grid.append(el("button", { type: "button", title: `Open ${r.cmd} in the Terminal`,
                                  onclick: () => ctx.runInTerminal(r.cmd).catch(ctx.toastError) },
-        el("span", { class: "tile-glyph", "aria-hidden": "true" }, r.cmd.slice(0, 2)),
-        el("span", { class: "tile-title" }, r.cmd),
-        el("span", { class: "tile-note" }, r.pkg === r.cmd ? "package" : r.pkg)));
+        el("span", { class: "launch-glyph", "aria-hidden": "true" }, r.cmd.slice(0, 2)),
+        el("span", { class: "launch-title" }, r.cmd),
+        el("span", { class: "launch-note" }, r.pkg === r.cmd ? "package" : r.pkg)));
     }
   }
 
