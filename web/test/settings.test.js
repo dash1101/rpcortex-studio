@@ -5,7 +5,7 @@
 //   deno run web/test/settings.test.js     (or node)
 
 import { test, eq, ok, rejects, sleep, run } from "./harness.js";
-import { normalize, checkPatch, pickTheme, validAccount, settingsStore, watchSettings, lastBoard, rememberBoard, DEFAULTS, THEMES } from "../js/settings.js";
+import { normalize, checkPatch, pickTheme, validAccount, settingsStore, watchSettings, lastBoard, rememberBoard, pickPort, DEFAULTS, THEMES } from "../js/settings.js";
 
 function memory(init = {}) {
   const m = new Map(Object.entries(init));
@@ -80,11 +80,23 @@ test("a change made elsewhere is noticed and applied once; one made here is not 
   w.stop();
 });
 
+test("reconnecting picks the same port, and never guesses between two boards", () => {
+  const port = (path, vid = 0x2e8a, pid = 0x0011) => ({ path, getInfo: () => ({ usbVendorId: vid, usbProductId: pid }) });
+  const a = port("/dev/ttyACM0"), b = port("/dev/ttyACM1"), other = port("/dev/ttyUSB0", 0x1a86, 0x55d3);
+  eq(pickPort([a, b, other], { kind: "usb", vid: 0x2e8a, pid: 0x0011, path: "/dev/ttyACM1" }), b);
+  eq(pickPort([a, other], { kind: "usb", vid: 0x2e8a, pid: 0x0011, path: "/dev/ttyACM1" }), a, "renumbered, and the only one of its kind");
+  eq(pickPort([a, b], { kind: "usb", vid: 0x2e8a, pid: 0x0011 }), null, "two alike and no name: not guessed");
+  eq(pickPort([other], { kind: "usb", vid: 0x2e8a, pid: 0x0011 }), null);
+  eq(pickPort([a], { kind: "wifi", fingerprint: "x", user: "dash" }), null);
+});
+
 test("the board used last", () => {
   const st = memory();
   eq(lastBoard(st), null);
   rememberBoard({ kind: "usb", vid: 0x2e8a, pid: 0x0011 }, st);
   eq(lastBoard(st), { kind: "usb", vid: 0x2e8a, pid: 0x0011 });
+  rememberBoard({ kind: "usb", vid: 1, pid: 2, path: "/dev/ttyACM3" }, st);
+  eq(lastBoard(st), { kind: "usb", vid: 1, pid: 2, path: "/dev/ttyACM3" });
   rememberBoard({ kind: "wifi", fingerprint: "SHA256:x", user: "dash", extra: 1 }, st);
   eq(lastBoard(st), { kind: "wifi", fingerprint: "SHA256:x", user: "dash" });
   st.setItem("rpc-studio-last", '{"kind":"usb","vid":"x"}');

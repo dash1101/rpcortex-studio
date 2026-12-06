@@ -42,23 +42,38 @@ fn main() {
     if wifi || ui || net.is_some() {
         println!("Wi-Fi key and pairings in {}", dir.display());
     }
-    let settings = rpc_studio_lib::config::Settings::at(dir.join("rpc-tui").join("config.json"));
-    rpc_studio_lib::builder_at(rpc_studio_lib::ssh::Wifi::at(dir), settings)
+    // Settings of its own. Reconnecting at start is on only for the network run, which
+    // checks it: the window shares the real app's web storage, and with it the board
+    // used last.
+    let cfg = dir.join("rpc-tui").join("config.json");
+    let _ = std::fs::create_dir_all(cfg.parent().unwrap());
+    let _ = std::fs::write(&cfg, format!("{{\"reconnect\": {}}}\n", net.is_some()));
+    let settings = rpc_studio_lib::config::Settings::at(cfg);
+    // The network run reloads the page to see it reconnect by itself, so its script
+    // is evaluated at every load (it knows which part it is in).
+    let net_script = net.as_ref().map(|host| {
+        let user = std::env::var("RPC_TEST_USER").unwrap_or_else(|_| "dash".into());
+        let password = std::env::var("RPC_TEST_PASSWORD").expect("RPC_TEST_PASSWORD, the account's password");
+        format!(
+            "window.__E2E_NET__ = {{ host: {host:?}, user: {user:?}, password: {password:?} }};\n{}",
+            include_str!("../../../web/test/desktop/netpair-e2e.js")
+        )
+    });
+    let mut builder = rpc_studio_lib::builder_at(rpc_studio_lib::ssh::Wifi::at(dir), settings);
+    if let Some(script) = net_script {
+        builder = builder.on_page_load(move |w, p| {
+            rpc_studio_lib::page_loaded(w, p);
+            if p.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = w.eval(&script);
+            }
+        });
+    }
+    builder
         .setup(move |app| {
             let w = app.get_webview_window("main").expect("the main window");
             let ui = ui || net.is_some();
-            if let Some(host) = &net {
-                let user = std::env::var("RPC_TEST_USER").unwrap_or_else(|_| "dash".into());
-                let password = std::env::var("RPC_TEST_PASSWORD").expect("RPC_TEST_PASSWORD, the account's password");
-                let script = format!(
-                    "window.__E2E_NET__ = {{ host: {host:?}, user: {user:?}, password: {password:?} }};\n{}",
-                    include_str!("../../../web/test/desktop/netpair-e2e.js")
-                );
-                let w2 = w.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(3));
-                    let _ = w2.eval(&script);
-                });
+            if net.is_some() {
+                // evaluated at each page load, above
             } else if ui {
                 // The page itself, as it opens; the clicks are evaluated into it once it
                 // has drawn (eval is the app's, so the page's content policy still holds

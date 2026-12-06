@@ -207,8 +207,24 @@ pub fn serial_signals(ports: tauri::State<'_, Ports>, id: u32, dtr: Option<bool>
     ports.get(id)?.signals(dtr, rts).map_err(|e| e.to_string())
 }
 
+impl Ports {
+    /// Close every port: the page that opened them has gone (reloaded or closed), and
+    /// a port left open would turn the new page away from it.
+    pub fn close_all(&self) {
+        let ids: Vec<u32> = self.open.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect();
+        for id in ids {
+            close_one(self, id);
+        }
+    }
+}
+
 #[tauri::command]
 pub fn serial_close(ports: tauri::State<'_, Ports>, id: u32) -> Result<(), String> {
+    close_one(&ports, id);
+    Ok(())
+}
+
+fn close_one(ports: &Ports, id: u32) {
     let s = ports.open.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     if let Some(s) = s {
         // Another command may still hold it for a moment (a write in progress);
@@ -218,7 +234,6 @@ pub fn serial_close(ports: tauri::State<'_, Ports>, id: u32) -> Result<(), Strin
             Err(s) => s.stop.store(true, Ordering::Release),
         }
     }
-    Ok(())
 }
 
 /// %XX escapes back to bytes (the file name travels in a header, which must be ASCII).

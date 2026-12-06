@@ -20,9 +20,11 @@
 
 - **RPC Studio looks and feels like Orbit**: monospace throughout, boxes titled in their borders, a rail of tiles with a light for whether each part is ready, a status line with key hints along the bottom (`j`/`k`, `1`–`8`, `t`, `,`, `?`), and Orbit's buttons, switches and theme cards. The top bar and the rail stay put while a page scrolls, on a phone too. Panes rise into place, gauges fill to their values, the connection light pulses in link mode, toasts slide in and out, and an update's steps sweep and tick off as Orbit's installer does. All of it stops for the system's reduce-motion setting, or with Animations off.
 - The login window offers the account from Settings and goes straight to its password.
+- Reconnecting picks the same port when two boards of a kind are plugged in, and asks rather than guessing when it cannot tell them apart.
 
 ### Fixed
 
+- Reloading RPC Studio's page (or its window reopening it) closes the serial ports and Wi-Fi sessions the page had open, so the board is free for the page again instead of turning it away.
 - RPC Studio's window has its icon on Linux, in the title bar and the taskbar: it now sets the R mark on the window itself, and takes its app id as its Wayland app id and X11 class, so the desktop matches it to its apps-menu entry. (Orbit 0.8.7 writes that entry to match; the `.deb`'s entry does too.)
 
 ## v1.6.2, 2026-12-06

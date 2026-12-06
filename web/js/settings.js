@@ -118,13 +118,29 @@ export function watchSettings(store, first, apply, ms = 3000) {
 
 // --- the board used last, for reconnecting at start ------------------------------------
 
-/** {kind: "usb", vid, pid} or {kind: "wifi", fingerprint, user}, or null. */
+/** {kind: "usb", vid, pid, path?} or {kind: "wifi", fingerprint, user}, or null. `path`
+ *  is the desktop app's name for the port, which tells two boards of a kind apart. */
 export function lastBoard(storage = globalThis.localStorage) {
   const v = safe(() => JSON.parse(storage.getItem(LAST_KEY) || "null"), null);
   if (!v || typeof v !== "object") return null;
-  if (v.kind === "usb" && Number.isInteger(v.vid) && Number.isInteger(v.pid)) return { kind: "usb", vid: v.vid, pid: v.pid };
+  if (v.kind === "usb" && Number.isInteger(v.vid) && Number.isInteger(v.pid)) {
+    return typeof v.path === "string" && v.path ? { kind: "usb", vid: v.vid, pid: v.pid, path: v.path } : { kind: "usb", vid: v.vid, pid: v.pid };
+  }
   if (v.kind === "wifi" && typeof v.fingerprint === "string" && typeof v.user === "string") return { kind: "wifi", fingerprint: v.fingerprint, user: v.user };
   return null;
+}
+
+/**
+ * Which of `ports` is the board used last: the same port by name when that is
+ * known; else the one port of that kind. Null when there is none, or several and
+ * nothing to tell them apart (then it is not guessed).
+ */
+export function pickPort(ports, last) {
+  if (!last || last.kind !== "usb") return null;
+  const info = (p) => (p.getInfo ? p.getInfo() : {});
+  const kind = ports.filter((p) => { const i = info(p); return i.usbVendorId === last.vid && i.usbProductId === last.pid; });
+  if (last.path) { const same = kind.find((p) => p.path === last.path); if (same) return same; }
+  return kind.length === 1 ? kind[0] : null;
 }
 
 export function rememberBoard(b, storage = globalThis.localStorage) {

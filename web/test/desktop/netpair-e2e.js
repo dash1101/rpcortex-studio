@@ -4,12 +4,16 @@
 // window.__E2E_NET__.host through the dialog (its host key shown, the account and
 // password typed), connects with this computer's key, runs a command, then takes
 // the key off the board again over the network and checks the board now turns it
-// away. The password comes in through eval, never the URL. Reports in the URL
-// fragment like e2e.html.
+// away. Between the two it reloads the page, with "Reconnect to the last board" on,
+// and checks the board comes back by itself. The password comes in through eval,
+// never the URL. Reports in the URL fragment like e2e.html. e2e.rs evaluates this at
+// every page load; sessionStorage says which part it is in.
 (async () => {
   const NET = window.__E2E_NET__;
   const $ = (s) => document.querySelector(s);
-  const steps = [];
+  const phase = sessionStorage.getItem("e2e-phase") || "pair";
+  const steps = JSON.parse(sessionStorage.getItem("e2e-steps") || "[]");
+  if (phase === "done") return;
   const done = (ok, msg) => { location.hash = encodeURIComponent(`e2e: ${ok ? "PASS" : "FAIL"} ${msg} [${steps.join("; ")}]`); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function until(what, fn, ms = 40000) {
@@ -24,6 +28,11 @@
   const tab = (name) => $(`.tabs button[data-pane="${name}"]`).click();
   const row = () => [...document.querySelectorAll("#scan-list li")].find((li) => (li.querySelector(".ip") || {}).textContent === NET.host);
   try {
+    // The page has read its settings (and so wired its buttons) once html says the motion setting.
+    await until("the page to start", () => document.documentElement.dataset.motion);
+    await sleep(300);
+    if (phase === "pair") {
+    sessionStorage.setItem("e2e-t0", String(Date.now()));
     tab("connect");
     $("#btn-scan").click();
     const li = await until(`${NET.host} in the scan`, () => /found in/.test($("#scan-status").textContent) && row());
@@ -54,6 +63,16 @@
     tab("device");
     await until("the connection fact", () => /Wi-Fi, SSH to/.test($("#facts").textContent));
     steps.push("facts say Wi-Fi");
+    // Again from the start: the page reloads and reconnects by itself.
+    sessionStorage.setItem("e2e-fp", fp);
+    sessionStorage.setItem("e2e-steps", JSON.stringify(steps));
+    sessionStorage.setItem("e2e-phase", "reconnect");
+    location.reload();
+    return;
+    }
+    const fp = sessionStorage.getItem("e2e-fp");
+    await until("reconnected at start, with no click", () => /over Wi-Fi, as /.test($("#connect-status").textContent), 60000);
+    steps.push("after a reload: " + $("#connect-status").textContent);
 
     // Clean up over the network: the page lets go, a key session takes this
     // computer's key off the account, and the board is forgotten here.
@@ -76,7 +95,10 @@
     if (!removed) throw new Error("this computer's key was not on the board");
     await wifi.wifiForget(b);
     steps.push("key taken off and forgotten");
-    await sleep(1500);
+    // The board takes six new connections from one address in 30 s; this run has
+    // made about that many by now. One more, for the check, once the window is past.
+    const t0 = +sessionStorage.getItem("e2e-t0");
+    await sleep(Math.max(1500, t0 + 31000 - Date.now()));
     // Now the board turns the key away. Pinned host key still: the app refuses to
     // open an unpaired board, so name it again for this one check.
     await wifi.wifiRemember(b);
@@ -90,8 +112,11 @@
       await wifi.wifiForget(b);
     }
     try { localStorage.removeItem("rpc-studio-last"); } catch (e) { /* fine */ }
-    done(true, "paired over the network and cleaned up");
+    sessionStorage.setItem("e2e-phase", "done");
+    done(true, "paired over the network, reconnected at start, and cleaned up");
   } catch (e) {
+    sessionStorage.setItem("e2e-phase", "done");
+    try { localStorage.removeItem("rpc-studio-last"); } catch (e2) { /* fine */ }
     done(false, (e && e.message) || String(e));
   }
 })();

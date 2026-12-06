@@ -68,6 +68,25 @@ async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option
     Ok(Some(path.display().to_string()))
 }
 
+/// A page starting to load (the first time, or again after a reload) owns no port
+/// and no session yet: any the last page left open are closed, so the board is free
+/// for it. A page that has loaded gets the window's icon (set again, cheaply, in case
+/// the window manager came late).
+pub fn page_loaded(webview: &tauri::Webview<tauri::Wry>, p: &tauri::webview::PageLoadPayload<'_>) {
+    match p.event() {
+        tauri::webview::PageLoadEvent::Started => {
+            webview.state::<serial::Ports>().close_all();
+            let app = webview.app_handle().clone();
+            tauri::async_runtime::spawn(async move { app.state::<ssh::Wifi>().close_all().await });
+        }
+        tauri::webview::PageLoadEvent::Finished => {
+            if let Ok(icon) = tauri::image::Image::from_bytes(WINDOW_ICON) {
+                let _ = webview.window().set_icon(icon);
+            }
+        }
+    }
+}
+
 /// The app with its commands and state, before it runs: run() below, and the
 /// end-to-end check (examples/e2e.rs), start from the same one.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
@@ -87,11 +106,7 @@ pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder
         .manage(serial::Ports::default())
         .manage(wifi)
         .manage(settings)
-        .on_page_load(|webview, _| {
-            if let Ok(icon) = tauri::image::Image::from_bytes(WINDOW_ICON) {
-                let _ = webview.window().set_icon(icon);
-            }
-        })
+        .on_page_load(page_loaded)
         .invoke_handler(tauri::generate_handler![
             serial::serial_list,
             serial::serial_open,

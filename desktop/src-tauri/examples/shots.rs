@@ -34,10 +34,15 @@ fn main() {
     let dir = std::env::var("RPC_SHOT_DIR").map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("rpc-studio-shots"));
     let cfg = dir.join("rpc-tui").join("config.json");
-    if let Ok(c) = std::env::var("RPC_SHOT_CONFIG") {
-        let _ = std::fs::create_dir_all(cfg.parent().unwrap());
-        let _ = std::fs::write(&cfg, c);
+    // Not reconnecting at start unless the config asks: the window shares the real
+    // app's web storage, and with it the board used last.
+    let mut c: serde_json::Value = std::env::var("RPC_SHOT_CONFIG").ok().and_then(|c| serde_json::from_str(&c).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if c.get("reconnect").is_none() {
+        c["reconnect"] = serde_json::json!(false);
     }
+    let _ = std::fs::create_dir_all(cfg.parent().unwrap());
+    let _ = std::fs::write(&cfg, c.to_string());
     rpc_studio_lib::builder_at(rpc_studio_lib::ssh::Wifi::at(dir.join("wifi")), rpc_studio_lib::config::Settings::at(cfg))
         .setup(move |app| {
             let w = app.get_webview_window("main").expect("the main window");

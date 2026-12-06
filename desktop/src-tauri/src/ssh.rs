@@ -385,6 +385,16 @@ impl Wifi {
         Ok(id)
     }
 
+    /// Close every session: the page that opened them has gone (reloaded or closed). A
+    /// session left open would hold link mode on the board, which serves one host tool
+    /// at a time, and turn the new page away.
+    pub async fn close_all(&self) {
+        let all: Vec<Arc<Conn>> = self.open.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, c)| c).collect();
+        for c in all {
+            c.close().await;
+        }
+    }
+
     fn room(&self) -> Result<(), String> {
         if self.open.lock().unwrap_or_else(|e| e.into_inner()).len() >= OPEN_MAX {
             return Err("too many connections open".into());

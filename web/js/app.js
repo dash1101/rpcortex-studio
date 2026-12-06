@@ -11,7 +11,7 @@ import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
 import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint,
   scanBoards, pairOverNetwork, shortFingerprint } from "./wifi.js";
-import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard } from "./settings.js";
+import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard, pickPort } from "./settings.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -344,7 +344,9 @@ async function openPort(port) {
   S.lastWifi = null;
   S.line = line;
   const pi = port.getInfo ? port.getInfo() : {};
-  if (Number.isInteger(pi.usbVendorId) && Number.isInteger(pi.usbProductId)) rememberBoard({ kind: "usb", vid: pi.usbVendorId, pid: pi.usbProductId });
+  if (Number.isInteger(pi.usbVendorId) && Number.isInteger(pi.usbProductId)) {
+    rememberBoard({ kind: "usb", vid: pi.usbVendorId, pid: pi.usbProductId, ...(typeof port.path === "string" ? { path: port.path } : {}) });
+  }
   // The network bridge (LINK.md protocol 3): a board with no network of its
   // own can fetch through this page. The offer is two control bytes that any
   // firmware without the bridge ignores.
@@ -1077,7 +1079,8 @@ async function connectWifi(b) {
   // moment: "already running" is waited out, a few times.
   for (let tries = 0; ; tries++) {
     try { return await connectWifiOnce(b); } catch (e) {
-      if (tries >= 3 || !/already running/.test(explain(e))) throw e;
+      // "reset": a board turns a connection away at once while both its sessions are taken
+      if (tries >= 3 || !/already running|reset by peer/.test(explain(e))) throw e;
       await sleep(1500);
     }
   }
@@ -1293,9 +1296,8 @@ async function reconnectAtStart() {
   if (!last) return;
   try {
     if (last.kind === "usb" && S.serial) {
-      const ports = await S.serial.getPorts();
-      const port = ports.find((p) => { const i = p.getInfo ? p.getInfo() : {}; return i.usbVendorId === last.vid && i.usbProductId === last.pid; });
-      if (!port) { say("the last board is not plugged in"); return; }
+      const port = pickPort(await S.serial.getPorts(), last);
+      if (!port) { say("the last board is not plugged in, or more than one like it is: choose one on Connect"); return; }
       say("reconnecting to the last board");
       await openPort(port);
     } else if (last.kind === "wifi" && wifiSupported()) {

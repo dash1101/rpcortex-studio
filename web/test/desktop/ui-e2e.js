@@ -74,6 +74,7 @@
 
     $("#btn-disconnect").click();
     await until("disconnected", () => /Disconnected/.test($("#connect-status").textContent));
+    try { localStorage.removeItem("rpc-studio-last"); } catch (e) { /* fine */ }
     done(true, "the Wi-Fi buttons work");
   } catch (e) {
     done(false, (e && e.message) || String(e));
