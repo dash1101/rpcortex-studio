@@ -3366,7 +3366,7 @@ dependencies = [
 
 [[package]]
 name = "rpc-studio"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "glib",
  "if-addrs",
