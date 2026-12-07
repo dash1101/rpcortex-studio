@@ -674,3 +674,45 @@ class TestPortsAndFlash(CliCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSystemPackagesAfterFlash(unittest.TestCase):
+    """After `rpc flash`: the build's system packages, through the bridge, only when
+    the firmware says some are missing (RPCortex v2, PACKAGES.md "System packages")."""
+    def run_with(self, answers):
+        from rpctool import cli
+        from rpctool.device import ExecResult
+        lines = []
+
+        class Dev(object):
+            def exec(self, line, timeout=None):
+                lines.append(line)
+                rc, text = answers[line]
+                return ExecResult(rc, text.encode(), False, False)
+
+        class Args(object):
+            port = None
+            quiet = True
+
+        class Ctx(object):
+            args = Args()
+            def close(self): pass
+            def device(self): return Dev()
+            def note(self, text): pass
+        out = support._Out()
+        with mock.patch.object(sys, "stdout", out):
+            cli._system_packages(Ctx(), "/dev/mockacm")
+        return lines
+
+    def test_nothing_more_when_they_are_there(self):
+        lines = self.run_with({"update system": (0, "  package    installed    commands\n")})
+        self.assertEqual(lines, ["update system"])
+
+    def test_installs_when_some_are_missing(self):
+        lines = self.run_with({"update system": (1, "  package    installed    commands\n  top  missing  top\n"),
+                               "sudo update system install": (0, "Installed 3 system packages\n")})
+        self.assertEqual(lines, ["update system", "sudo update system install"])
+
+    def test_older_firmware_is_left_alone(self):
+        lines = self.run_with({"update system": (1, "Usage: update check | install\n")})
+        self.assertEqual(lines, ["update system"])

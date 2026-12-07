@@ -1051,7 +1051,7 @@ def cmd_flash(ctx, a):
                 drive = _flash.wait_for_drive(min(a.wait, 3))
                 if not drive and sys.platform.startswith("linux") and _flash.picotool_load(a.file, serial=serial):
                     out("Loaded {} with picotool.".format(a.file))
-                    return 0
+                    return _after_flash(ctx, a, serial)
             else:
                 err("No device found, and no BOOTSEL drive is mounted. Hold BOOTSEL while "
                     "plugging the board in, then run this again.")
@@ -1065,7 +1065,7 @@ def cmd_flash(ctx, a):
     if not drive:
         if sys.platform.startswith("linux") and _flash.picotool_load(a.file, serial=serial):
             out("Loaded {} with picotool.".format(a.file))
-            return 0
+            return _after_flash(ctx, a, serial)
         if _flash.bootsel_on_usb():
             err("The board is in BOOTSEL, but nothing mounted its drive. Mount the drive "
                 "labelled RP2350 or RPI-RP2 (or install picotool) and run "
@@ -1082,6 +1082,12 @@ def cmd_flash(ctx, a):
     _flash.copy_uf2(data, drive, os.path.basename(a.file))
     out("Wrote {} ({}) to {}. The board restarts on its own; the files on it are kept."
         .format(os.path.basename(a.file), human(len(data)), drive))
+    return _after_flash(ctx, a, serial)
+
+
+def _after_flash(ctx, a, serial=None):
+    """Wait for the console to come back (the board named by `serial` when known),
+    then see to the build's system packages."""
     if a.no_wait_port:
         return 0
     end = time.monotonic() + 30
@@ -1090,12 +1096,56 @@ def cmd_flash(ctx, a):
             back = [p for p in transport.list_candidates() if p.rpcortex]
         except RpcError:
             break
+        # The board that was flashed, by its serial number, and no other: with
+        # several attached, the first console back is often somebody else's.
+        if serial:
+            back = [p for p in back if _usb_serial(p.device) == serial]
         if back:
             out("Back on {}.".format(back[0].device))
+            # Commands go only to a board known to be the one flashed: by serial,
+            # or the only RPCortex console there is.
+            if not getattr(a, "no_system", False) and (serial or len(back) == 1):
+                _system_packages(ctx, back[0].device)
             return 0
         time.sleep(1.0)
     ctx.note("The console has not come back yet; give it a moment ('rpc ports').")
     return 0
+
+
+def _system_packages(ctx, port):
+    """After a flash, the system packages of the build now running: commands of the
+    OS that live in packages rather than the firmware (RPCortex v2's PACKAGES.md,
+    "System packages"). A board with Wi-Fi fetches them itself once it is joined;
+    one without gets them here, through this computer's bridge, from the release.
+    'update system' answers 0 when they are all there. Firmware from before them
+    has no such subcommand and prints no table: then nothing more is done."""
+    try:
+        ctx.close()
+        ctx.args.port = port
+        # A board just started may answer before its accounts are read ("no
+        # account called root", seen on a Pico): a few tries, a few seconds apart.
+        for attempt in range(4):
+            try:
+                dev = ctx.device()
+                break
+            except RpcError:
+                ctx.close()
+                if attempt == 3:
+                    raise
+                time.sleep(3.0)
+        r = dev.exec("update system", 60)
+        if r.rc == 0 or "installed" not in (r.text or ""):
+            return
+        ctx.note("Installing this build's system packages (top, fetch, settings)...")
+        r = dev.exec("sudo update system install", 300)
+        text = r.text.strip()
+        if text:
+            out(text)
+        if r.rc != 0:
+            ctx.note("They were not all installed; 'rpc exec \"sudo update system install\"' tries again.")
+    except Exception as e:                       # never fail a flash that worked
+        ctx.note("Could not check the system packages ({}); 'rpc exec \"update system\"' "
+                 "shows where they stand.".format(e))
 
 
 def cmd_web(ctx, a):
@@ -1357,6 +1407,8 @@ def build_parser():
     p.add_argument("--force", action="store_true", help="write even if the chip or the board does not match")
     p.add_argument("--no-wait-port", action="store_true",
                    help="do not wait for the console to come back")
+    p.add_argument("--no-system", action="store_true",
+                   help="do not install the build's system packages afterwards")
 
     p = add("esp", cmd_esp, "ESP32 boards: info (chip, flash, PSRAM), backup of the whole flash, flash an image")
     p.add_argument("action", choices=("info", "backup", "flash"))

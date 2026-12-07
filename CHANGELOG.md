@@ -17,6 +17,7 @@
 
 - A package file built only for the Pico 2 (armv8m) is refused before anything is sent when the board is a Pico or Pico W, instead of being sent and turned away by the board.
 - `rpc install --list --board` marks what has no build for that board, counting every build the index lists.
+- `rpc flash` installs the system packages of the build it just flashed (`top`, `fetch`, `settings`: commands of RPCortex v2 that live in packages rather than the firmware), through this computer, when the board says some are missing. A board with Wi-Fi fetches them itself; this covers one without. `--no-system` leaves them alone; firmware from before them is left alone.
 
 ## v1.7.1, 2026-12-06
 
