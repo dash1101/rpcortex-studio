@@ -27,7 +27,7 @@ from . import web as _web
 from .device import Device
 from .errors import DeviceGone, LinkError, NotSupported, RpcError
 from .link import Timing
-from .pkg import install_bytes
+from .pkg import install_bytes, needs_arch, thin_for
 from .progress import Progress
 from .util import human, quote, rate
 
@@ -746,7 +746,9 @@ def cmd_cat(ctx, a):
 def _board_arch(dev):
     board = dev.hello.get("board")
     # The device says which build it runs, from the firmware that added it.
-    if dev.hello.get("arch") in ("armv6m", "armv8m"):
+    # xtensa (an ESP32-S3, WebAssembly only) is what the firmware's package
+    # system calls that board; DEVICE-UNCONFIRMED: no v2 ESP32 image says it yet.
+    if dev.hello.get("arch") in ("armv6m", "armv8m", "xtensa"):
         return dev.hello["arch"], board
     if not board and dev.mode != "link":
         m = re.search(r"Platform\s*:\s*(\S+)", dev.exec("ver").text)
@@ -772,6 +774,18 @@ def cmd_install(ctx, a):
             data = _read_local(target)
             name = os.path.basename(target)
             ctx.note("Installing {} ({})".format(name, human(len(data))))
+            if needs_arch(data):
+                # A fat package: only the slice this board runs is sent. A thin
+                # one built for another processor: refused here. Not knowing the
+                # board, the file goes as it is and the device decides.
+                try:
+                    data, said = thin_for(data, name, a.arch or _board_arch(dev)[0])
+                except RpcError as e:
+                    err(str(e))
+                    failed += 1
+                    continue
+                if said:
+                    ctx.note(said)
         else:
             if index is None:
                 index = _repo.load_index(a.index)
@@ -784,11 +798,15 @@ def cmd_install(ctx, a):
                                "say with --arch armv6m (RP2040) or --arch armv8m (RP2350)"
                                .format(board or "?"))
             pkg = _repo.choose(index, target, arch)
+            # One package, a build per target (index format 3): the one this
+            # board runs best, as the device's own `pkg install` picks it.
+            build = _repo.build_for(pkg, arch)
+            what = "{} build".format(build.target) if pkg.multi else pkg.arch or "any architecture"
             ctx.note("Installing {} {} ({}) for {}".format(
-                pkg.name, pkg.ver, pkg.arch or "any architecture", board or arch or "this board"))
+                pkg.name, pkg.ver, what, board or arch or "this board"))
             p = ctx.progress("download " + pkg.name)
             try:
-                data, verified = _repo.download(pkg, p)
+                data, verified = _repo.download(build, p)
             finally:
                 p.done()
             if verified:
@@ -815,7 +833,7 @@ def _list_index(ctx, a):
         tail = ""
         if p.kind and p.kind != "app":
             tail += "  [{}]".format(p.kind)
-        if arch and not _repo.arch_runs_here(p.arch, arch):
+        if arch and not _repo.runs_on(p, arch):
             tail += "  (not for {})".format(arch)
         out("{:<14} {:<8} {:<8} {}{}".format(p.name, p.ver, p.arch or "any", p.desc, tail))
     return 0
@@ -1288,7 +1306,7 @@ def build_parser():
     p.add_argument("--list", action="store_true", help="show what the repository offers")
     p.add_argument("--index", default=None,
                    help="package index URL or file (default: the official repository)")
-    p.add_argument("--arch", choices=("armv6m", "armv8m"), default=None,
+    p.add_argument("--arch", choices=("armv6m", "armv8m", "xtensa"), default=None,
                    help="override the architecture taken from the board")
     p.add_argument("--board", default=None, help="with --list: mark what does not run on this board")
 

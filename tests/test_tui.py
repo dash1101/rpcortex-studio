@@ -567,6 +567,51 @@ class TestPackages(TuiCase):
         self.assertEqual(self.dev.installed["greet"], "1.1")
 
 
+class TestPackagesMultiarch(TuiCase):
+    """One package, a build per processor: the index's armv8m build for this
+    Pico 2 W, and only the armv8m slice of a fat file."""
+
+    def _repo(self):
+        TuiCase._repo(self)
+        repo = os.path.join(self.tmp, "repo")
+        b6, b8 = make_app("fp", "6.0"), make_app("fp", "8.0")
+        os.makedirs(os.path.join(repo, "armv8m"))
+        with open(os.path.join(repo, "fp.app"), "wb") as f:
+            f.write(b6)
+        with open(os.path.join(repo, "armv8m", "fp.app"), "wb") as f:
+            f.write(b8)
+        with open(os.path.join(repo, "index.json")) as f:
+            idx = json.load(f)
+        idx["packages"].append({"name": "fp", "ver": "8.0", "arch": "armv6m", "url": "fp.app",
+                                "sha256": hashlib.sha256(b6).hexdigest(),
+                                "builds": "armv8m:{}:{}".format(hashlib.sha256(b8).hexdigest(), len(b8))})
+        with open(os.path.join(repo, "index.json"), "w") as f:
+            json.dump(idx, f)
+
+    def test_installs_the_armv8m_build(self):
+        self.press("3")
+        self.assertTrue(self.until(lambda: any(r[0] == "fp" for r in self.app.screen.rows())))
+        names = [r[0] for r in self.app.screen.rows()]
+        self.app.screen.sel = names.index("fp")
+        self.press("i")
+        self.idle()
+        self.assertEqual(self.dev.installed.get("fp"), "8.0", self.app.msg)
+        self.assertEqual(self.dev.fs.files["/os/pkg/fp.app"], make_app("fp", "8.0"))
+
+    def test_a_fat_file_sends_one_slice(self):
+        from rpctool import fatapp
+        s6, s8 = make_app("fat", "6.0"), make_app("fat", "8.0")
+        with open(os.path.join(self.local, "fat.app"), "wb") as f:
+            f.write(fatapp.pack([("armv6m", s6), ("armv8m", s8)]))
+        self.press("3", "a")
+        self.dialog(Prompt)
+        self.type("fat.app")
+        self.idle()
+        self.assertEqual(self.dev.installed.get("fat"), "8.0", self.app.msg)
+        puts = [r for r in self.dev.requests if r.startswith("PUT")]
+        self.assertEqual([p.split()[1] for p in puts], [str(len(s8))])
+
+
 # --- Firmware -----------------------------------------------------------------------
 
 class TestFirmware(TuiCase):

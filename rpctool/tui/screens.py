@@ -10,7 +10,7 @@ import time
 from rpctool import backup as _backup
 from rpctool import repo as _repo
 from rpctool.errors import RpcError
-from rpctool.pkg import install_bytes
+from rpctool.pkg import install_bytes, thin_for
 from rpctool.util import human, quote
 
 from . import firmware as _fw
@@ -840,7 +840,7 @@ class PackagesScreen(Screen):
     @property
     def arch(self):
         h = self.app.hello
-        if h.get("arch") in ("armv6m", "armv8m"):
+        if h.get("arch") in ("armv6m", "armv8m", "xtensa"):
             return h["arch"]
         return _repo.board_arch(h.get("board"))
 
@@ -867,7 +867,7 @@ class PackagesScreen(Screen):
         arch = self.arch
         avail = {}
         for p in self.index or []:
-            if arch and not _repo.arch_runs_here(p.arch, arch):
+            if arch and not _repo.runs_on(p, arch):
                 continue
             key = p.name.lower()
             if key not in avail:
@@ -961,10 +961,13 @@ class PackagesScreen(Screen):
                                "install a file with 'a' instead")
             out = []
             for p in pkgs:
-                job.step("downloading {} {}".format(p.name, p.ver))
+                # The build this board runs best, when the index lists several.
+                b = _repo.build_for(p, arch)
+                job.step("downloading {} {}{}".format(
+                    p.name, p.ver, " ({} build)".format(b.target) if p.multi else ""))
                 # Checked against the index's SHA-256 before anything is sent.
                 data, verified = _repo.download(
-                    p, lambda d, t: job.progress(d, t, "download " + p.name))
+                    b, lambda d, t: job.progress(d, t, "download " + p.name))
                 r = install_bytes(dev, data, p.name + ".app",
                                   lambda d, t: job.progress(d, t, "send " + p.name))
                 out.append((p.name, r))
@@ -991,9 +994,16 @@ class PackagesScreen(Screen):
                 app.say(str(e), "err")
                 return
             name = os.path.basename(path)
-            app.submit("installing " + name,
-                       lambda d, j: [(name, install_bytes(d, data, name, j.progress))],
-                       ok=self._done, cancellable=True)
+            arch = self.arch
+
+            def run(dev, job):
+                # A fat package sends only this board's slice; a thin one for
+                # another processor is refused before anything is sent.
+                thin, said = thin_for(data, name, arch)
+                if said:
+                    job.step(said)
+                return [(name, install_bytes(dev, thin, name, job.progress))]
+            app.submit("installing " + name, run, ok=self._done, cancellable=True)
         app.prompt("install a file", "Package file (.app) on this computer:", got)
 
     def render(self, c, y, x, h, w):

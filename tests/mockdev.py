@@ -244,6 +244,19 @@ def make_app(name, ver="1.0", size=600):
     return head + body
 
 
+def app_header(data):
+    """(name, version) from a real package's RpcAppHeader, found by its magic
+    ('RPCA', API 1), as mockdev.js does; None when there is none."""
+    import re
+    at = data.find(b"ACPR\x01\x00")
+    if at < 0 or at + 48 > len(data):
+        return None
+    name = data[at + 8:at + 32].split(b"\0")[0].decode("ascii", "replace")
+    ver = data[at + 32:at + 44].split(b"\0")[0].decode("ascii", "replace")
+    ok = re.compile(r"^[A-Za-z0-9_.-]+$")
+    return (name, ver) if ok.match(name) and ok.match(ver) else None
+
+
 # --- the device -------------------------------------------------------------
 
 class MockDevice(object):
@@ -1084,10 +1097,11 @@ class MockDevice(object):
                 self.out_err("No such file: {}".format(p))
                 return 1
             data = self.fs.files[p]
-            if not data.startswith(b"RPCAPP "):
+            real = app_header(data) if not data.startswith(b"RPCAPP ") else None
+            if not data.startswith(b"RPCAPP ") and not real:
                 self.out_err("Not a valid package: bad magic")
                 return 1
-            name, ver = data.split(b"\n", 1)[0].decode().split(" ")[1:3]
+            name, ver = real or data.split(b"\n", 1)[0].decode().split(" ")[1:3]
             self.fs.files["/os/pkg/{}.app".format(name)] = data
             self.installed[name] = ver
             self.out_ok("Installed {} {}".format(name, ver), "pkg")
@@ -1219,7 +1233,8 @@ class MockDevice(object):
         # (send_arch = False), and an unknown board then needs --arch.
         arch = ""
         if getattr(self, "send_arch", True):
-            arch = "arch={} ".format("armv6m" if self.board in ("pico", "pico_w") else "armv8m")
+            arch = "arch={} ".format("armv6m" if self.board in ("pico", "pico_w")
+                                     else "xtensa" if self.board.startswith("esp32") else "armv8m")
         bridge = " bridge={}".format(1 if self.netless else 0) if self.proto >= 3 else ""
         self.frame("HELLO proto={} os=v2.01-beta build=554 board={} {}user={} cwd={} chunk={} "
                    "exec_max={}{}".format(self.proto, self.board, arch, self.user, cwd, CHUNK,

@@ -406,7 +406,7 @@ Ctrl+C.
 | `mkdir` | `rpc mkdir -p /home/root/a/b` |
 | `mv` | `rpc mv /home/root/a.txt /home/root/b.txt` |
 | `cat` | `rpc cat /etc/startup.cfg` |
-| `install` | `rpc install build/apps/greet.app` installs a package file. `rpc install calc` downloads `calc` from the package repository on this computer, checks it against the SHA-256 in the index, and installs it, so the device needs no network. `rpc install --list` shows what the repository offers; `--index` points at another one. |
+| `install` | `rpc install build/apps/greet.app` installs a package file. `rpc install calc` downloads `calc` from the package repository on this computer, checks it against the SHA-256 in the index, and installs it, so the device needs no network. `rpc install --list` shows what the repository offers; `--index` points at another one. A package that comes in several builds is sent as the one build the board runs (below). |
 | `fetch` | `rpc fetch https://example.com/data.csv /home/root/` downloads on this computer and sends the file. |
 | `wget` | `rpc wget https://example.com/data.csv` has the device download it itself, over its own network or, on a board without one, this computer's (the bridge). |
 | `backup` | `rpc backup device.zip` copies `/home`, `/etc`, `/usb` and everything else a person put on the device into a zip (or a folder). `/os`, `/tmp` and `/sd` are left out, and the summary says so. `--with-packages` adds the installed packages. `--with-system` adds the settings and saved Wi-Fi networks, the accounts, the device key and the SSH host key, read with sudo. Keep a backup like that as safe as the device. |
@@ -420,6 +420,17 @@ Ctrl+C.
 | `watch` | `rpc watch "meminfo" --every 5` runs a command again and again until Ctrl+C. |
 
 | `tui` | `rpc tui` is a full-screen program for the device. See below. |
+
+A package can come in several builds: armv6m for every Pico, armv8m for the
+Pico 2 and Pico 2 W (faster there), and WebAssembly for any board. When the
+index lists them, `rpc install calc` downloads the one the board runs best, the
+same one `pkg install` on the device would pick, and checks it against that
+build's own SHA-256. A fat `.app` holds all of them in one file; `rpc install
+calc.app` sends only the board's build, checked against the hash the file
+carries for it, and says which one it was, so the board never stores builds it
+cannot use and older firmware takes it too. A file with nothing for the board,
+or a thin armv8m `.app` for a Pico or Pico W, is refused before anything is
+sent. `rpc tui` and the browser tool do the same.
 
 Transfers show a progress bar when stderr is a terminal. Every `put` and `get`
 is checked end to end: the device compares the SHA-256 of what it wrote, and

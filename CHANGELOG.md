@@ -6,6 +6,18 @@
 
 
 
+## Unreleased
+
+### New
+
+- **Packages built for each kind of Pico.** A package can now come in a build for every Pico (armv6m), a faster one for the Pico 2 and Pico 2 W (armv8m), and one in WebAssembly for any board. `rpc install <name>`, the Packages page of `rpc tui` and the browser tool's Packages tab download the one build the board runs best, the same one the device's own `pkg install` would pick, and check it against that build's own checksum in the index. An index that lists one build per package works exactly as before.
+- **Fat package files.** `rpc install x.app`, `a` on the Packages page of `rpc tui` and *Install a file* in the browser tool take a `.app` that holds several builds of one package. Only the build for the connected board is sent, after checking it against the checksum the file carries for it, and one line says which build that was. So it works on firmware from before fat packages, and nothing the board cannot use lands on its storage (which matters on a Pico W). A file with no build for the board is refused, naming the board's processor and the builds the file has.
+
+### Improved
+
+- A package file built only for the Pico 2 (armv8m) is refused before anything is sent when the board is a Pico or Pico W, instead of being sent and turned away by the board.
+- `rpc install --list --board` marks what has no build for that board, counting every build the index lists.
+
 ## v1.7.1, 2026-12-06
 
 ### Fixed

@@ -8,13 +8,14 @@
 // at the bottom is the page's.
 
 import { installPackage, quote, stripAnsi, RpcError } from "./link.js";
-import { REPO_DEFAULT, archRunsHere, boardArch, choose, download, loadIndex } from "./repo.js";
+import { REPO_DEFAULT, boardArch, buildFor, choose, download, isMulti, loadIndex, runsOn } from "./repo.js";
+import { thinFor } from "./fatapp.js";
 import { versionCmp } from "./version.js";
 
 // What the board runs: HELLO says (from v2.01-beta), or the board's name.
 export function linkArch(hello) {
   const said = hello ? hello.arch : null;
-  return said === "armv6m" || said === "armv8m" ? said : boardArch(hello ? hello.board : null);
+  return said === "armv6m" || said === "armv8m" || said === "xtensa" ? said : boardArch(hello ? hello.board : null);
 }
 
 // `_pkgs` is the machine-readable list (pkg.cpp): PKGS_BEGIN, OS:<ver>:<board>,
@@ -93,12 +94,24 @@ export function plan(installed, index, arch) {
   return { rows, available };
 }
 
-// Download one package, check it against the index, and install it. Resolves
-// to { rc, text, verified }; rc is the device's.
+// Download one package (the build this board runs best, when the index lists
+// several), check it against the index, and install it. Resolves to
+// { rc, text, verified, target }; rc is the device's, target the build's
+// (null for an entry with one build).
 export async function installEntry(link, entry, { fetchFn, progress, signal } = {}) {
-  const { data, verified } = await download(entry, fetchFn);
+  const build = buildFor(entry, linkArch(link.hello));
+  const { data, verified } = await download(build, fetchFn);
   const r = await installPackage(link, data, entry.name + ".app", { progress, signal });
-  return { rc: r.rc, text: r.text, verified };
+  return { rc: r.rc, text: r.text, verified, target: isMulti(entry) ? build.target : null };
+}
+
+// Install a package file the person picked. A fat package sends only the slice
+// this board runs best; a thin one built for another processor is refused
+// before anything is sent. Resolves to { rc, text, note }.
+export async function installFile(link, bytes, name, { progress, signal } = {}) {
+  const { data, note } = await thinFor(bytes, name, linkArch(link.hello));
+  const r = await installPackage(link, data, name, { progress, signal });
+  return { rc: r.rc, text: r.text, note };
 }
 
 // Every row in `rows` that can be upgraded, one after another. sudo is asked
@@ -184,7 +197,11 @@ export function packagesPane(ctx) {
   function archCell(e) {
     if (!e) return el("td", { class: "mono" }, "");
     const a = e.arch || "any";
-    return el("td", { class: "mono", title: ARCH_TEXT[e.arch] || "" }, a, e.abi ? el("span", { class: "sub" }, " ABI " + e.abi) : null);
+    // Format 2: the other builds the index lists, by target.
+    const more = (e.builds || "").split(",").map((b) => b.split(":")[0]).filter(Boolean);
+    return el("td", { class: "mono", title: ARCH_TEXT[e.arch] || "" }, a,
+      more.length ? el("span", { class: "sub" }, " + " + more.join(", ")) : null,
+      e.abi ? el("span", { class: "sub" }, " ABI " + e.abi) : null);
   }
 
   function render() {
@@ -224,7 +241,7 @@ export function packagesPane(ctx) {
     else if (!shown.length) avail.append(el("tr", {}, el("td", { colspan: "5", class: "empty" }, q ? "Nothing matches." : "Everything in the index is installed.")));
     for (const r of shown) {
       const e = r.entry;
-      const runs = r.state === "available" && !!arch && archRunsHere(e.arch, arch);
+      const runs = r.state === "available" && !!arch && runsOn(e, arch);
       avail.append(el("tr", {},
         el("td", {}, el("span", { class: "name" }, r.name), e.kind && e.kind !== "app" ? el("span", { class: "tag" }, e.kind) : null),
         el("td", { class: "mono" }, e.ver),
@@ -250,7 +267,8 @@ export function packagesPane(ctx) {
   async function installOne(row) {
     busy(true);
     const link = await ctx.needLink();
-    log(`${row.name} ${row.entry.ver} (${row.entry.arch || "any architecture"}), downloading...`);
+    const b = isMulti(row.entry) ? buildFor(row.entry, linkArch(link.hello)) : null;
+    log(`${row.name} ${row.entry.ver} (${b ? b.target + " build" : row.entry.arch || "any architecture"}), downloading...`);
     const t = ctx.transferRow(`${row.name} ${row.entry.ver}`, "#pkg-transfers");
     try {
       const r = await installEntry(link, row.entry, { progress: t.progress, signal: t.signal });
@@ -299,14 +317,15 @@ export function packagesPane(ctx) {
     render();
   }
 
-  async function installFile() {
+  async function installPicked() {
     const f = $("#pkg-file").files[0];
     if (!f) return;
     busy(true);
     const link = await ctx.needLink();
     const t = ctx.transferRow(`${f.name} to /tmp`, "#pkg-transfers");
     try {
-      const r = await installPackage(link, new Uint8Array(await f.arrayBuffer()), f.name, { progress: t.progress, signal: t.signal });
+      const r = await installFile(link, new Uint8Array(await f.arrayBuffer()), f.name, { progress: t.progress, signal: t.signal });
+      if (r.note) log(r.note);
       t.finish(r.rc === 0 ? "installed" : "refused", r.rc !== 0);
       log(r.text.trim());
     } catch (e) {
@@ -325,7 +344,7 @@ export function packagesPane(ctx) {
   $("#repo-filter").addEventListener("input", render);
   $("#pkg-upgrade-all").addEventListener("click", () => go(upgradeEvery));
   $("#pkg-file").addEventListener("change", () => { $("#btn-pkg-file").dataset.off = $("#pkg-file").files.length ? "0" : "1"; busy(P.busy); });
-  $("#btn-pkg-file").addEventListener("click", () => go(installFile));
+  $("#btn-pkg-file").addEventListener("click", () => go(installPicked));
 
   return {
     show: async () => { render(); await refresh(); },

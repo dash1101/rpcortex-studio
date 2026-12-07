@@ -98,6 +98,13 @@ with no Wi-Fi is kept up to date the same way.
 
 - **Update all** asks for the password once, first, then updates each package in
   turn. One that fails is reported and the rest still go.
+
+Where the index lists several builds of a package (armv6m, armv8m, WebAssembly),
+the one this board runs best is downloaded and checked against its own SHA-256,
+as `pkg install` on the device chooses. A fat `.app` picked with *Install a file*
+is cut down to that one build in the page, checked against the hash the file
+carries for it, and only that is sent; a file with nothing for the board, or a
+thin armv8m `.app` for a Pico or Pico W, is refused before anything is sent.
 - **Architecture.** `armv8m` packages run only on an RP2350 (Pico 2, Pico 2 W),
   and the page offers them only there; `armv6m` ones run on every board. The board
   says which it runs in HELLO's `arch`.
@@ -188,6 +195,7 @@ js/version.js      the device's version comparison, and where a device stands ag
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
 js/pkgs.js         the Packages tab: installed against the index, upgrades, then the pane
 js/repo.js         the package index: architecture rules and verification
+js/fatapp.js       fat packages: reading one, choosing and checking the board's build
 js/serial.js       one Web Serial port shared by the terminal and link mode
 js/terminal.js     xterm.js 5.5.0 from jsDelivr (pinned, with integrity hashes) or the plain fallback
 js/app.js          the page itself
@@ -223,6 +231,11 @@ No dependencies and no browser. `os/host/run_all.sh` runs every file here.
 - `pkgs.test.js`: reading what is installed, the plan against the index, Update
   all with a wrong password and a lapsed grace, a bad download among good ones, an
   RP2040 never being sent an `armv8m` package, and removing.
+- `fatapp.test.js`: a fat file written by the Python module (`fatapp-vectors.js`,
+  from `tests/test_multiarch.py --write-vectors`), choosing its slice for each
+  board, a damaged slice, a thin armv8m `.app` refused for a Pico, only the
+  board's slice sent; and choosing a build from a format-2 index, with the cases
+  of `os/host/repoindex_test.cpp`.
 - `bridge.test.js`: the network bridge against a pretend device with no network
   and an HTTP server on 127.0.0.1 (the only network it needs, hence
   `--allow-net=127.0.0.1` under Deno): the offer, `wget` and `curl` mid-EXEC, `sudo

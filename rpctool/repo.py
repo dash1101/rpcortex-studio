@@ -17,6 +17,7 @@ except ImportError:  # pragma: no cover
     raise
 
 from .errors import DigestMismatch, RpcError
+from .fatapp import rank
 
 # REPO_DEFAULT in os/shell/pkgrepo.cpp.
 REPO_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCortex-repo/main/repo-v2/index.json"
@@ -64,7 +65,8 @@ def arch_runs_here(arch, mine):
 
 
 class Package(object):
-    FIELDS = ("name", "ver", "desc", "author", "url", "sha256", "abi", "arch", "kind", "size")
+    FIELDS = ("name", "ver", "desc", "author", "url", "sha256", "abi", "arch", "kind", "size",
+              "base", "builds")
 
     def __init__(self, d, base):
         self.name = str(d.get("name", ""))
@@ -80,6 +82,14 @@ class Package(object):
             self.size = int(d.get("size", 0) or 0)
         except (TypeError, ValueError):
             self.size = 0
+        # Index format 3: url/sha256/size are the build for `base_target` (the
+        # index's "base"), and `builds` lists the others as
+        # "target:sha256:size,...". A base too long for the device's buffer is
+        # dropped there, so it is here.
+        self.base_target = str(d.get("base", "") or "")
+        if len(self.base_target) > TARGET_MAX:
+            self.base_target = ""
+        self.builds = str(d.get("builds", "") or "")
         self.base = base
 
     @property
@@ -93,6 +103,11 @@ class Package(object):
         if self.base:
             return os.path.join(os.path.dirname(self.base), u)
         return u
+
+    @property
+    def multi(self):
+        """An entry in format 3: one package, a build per target."""
+        return bool(self.builds or self.base_target)
 
     def tag(self):
         k = self.kind.lower()
@@ -130,6 +145,100 @@ def load_index(source=None):
     return out
 
 
+TARGET_MAX = 7          # RepoBuild.target is char[8] on the device
+
+
+class Build(object):
+    """One build of a package, as pick_build chose it: what to download and the
+    SHA-256 it must have."""
+
+    def __init__(self, pkg, target, url, sha256, size):
+        self.name = pkg.name
+        self.ver = pkg.ver
+        self.target = target
+        self.url = url
+        self.sha256 = sha256
+        self.size = size
+        self.base = pkg.base
+
+    location = Package.location
+
+    def __repr__(self):
+        return "Build({!r}, {!r}, {!r})".format(self.name, self.target, self.url)
+
+
+def _is_hex64(s):
+    return len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+
+
+def build_url(url, target):
+    """<directory of url>/<target>/<file name of url>, .app, or .wasm for wasm.
+
+    The device needs a "/" in the url (an index it reads always has absolute
+    URLs). An index read here can be a local file naming its packages relative
+    to itself, so a bare file name is a file in the index's own directory."""
+    cut = url.rfind("/") + 1
+    folder, file = url[:cut], url[cut:]
+    dot = file.rfind(".")
+    stem = file[:dot] if dot >= 0 else file
+    return "{}{}/{}{}".format(folder, target, stem, ".wasm" if target == "wasm" else ".app")
+
+
+def pick_build(pkg, arch, base_offered=None):
+    """repo_pick_build() in os/core/repoindex.cpp: the build of `pkg` a board
+    whose processor is `arch` installs, or None when none of them runs there.
+
+    Its own processor's build first, then armv6m on an armv8m board, then
+    WebAssembly (fatapp.rank, the rule a fat package's slices are chosen by).
+    The entry's own url counts only when the package is offered to this board
+    (`arch` in the index is the list of boards it is offered to). On a tie the
+    entry's own url wins, then the earlier of the builds. A malformed item in
+    `builds` is skipped and the rest still count."""
+    if base_offered is None:
+        base_offered = arch_runs_here(pkg.arch, arch)
+    best, score = None, 0
+    if base_offered:
+        base = pkg.base_target or ("wasm" if pkg.arch == "wasm" else "armv6m")
+        r = rank(base, arch)
+        if r > 0:
+            best, score = Build(pkg, base, pkg.url, pkg.sha256, pkg.size), r
+    for item in pkg.builds.split(","):
+        parts = item.split(":", 2)
+        if len(parts) < 3:
+            continue
+        target, digest, size = parts
+        if not target or len(target) > TARGET_MAX or not _is_hex64(digest):
+            continue
+        r = rank(target, arch)
+        if r > score:
+            n = 0
+            for c in size:
+                if not "0" <= c <= "9":
+                    break
+                n = n * 10 + ord(c) - 48
+            best, score = Build(pkg, target, build_url(pkg.url, target), digest, n), r
+    return best
+
+
+def runs_on(pkg, arch):
+    """Whether `pkg` has a build a board running `arch` can install."""
+    if not pkg.multi:
+        return arch_runs_here(pkg.arch, arch)
+    return pick_build(pkg, arch) is not None
+
+
+def build_for(pkg, arch):
+    """The build to download for `pkg` on an `arch` board. A format-1 entry
+    (no base, no builds) is its own url, as before format 3. Raises the
+    device's refusal when nothing here runs on the board."""
+    if not pkg.multi or arch is None:
+        return pkg
+    b = pick_build(pkg, arch)
+    if b is None:
+        raise RpcError("{} is built for {}; this board is {}.".format(pkg.name, pkg.arch, arch))
+    return b
+
+
 def choose(packages, name, arch):
     """The entry to install for `name` on a board running `arch`.
 
@@ -142,8 +251,8 @@ def choose(packages, name, arch):
                        .format(name))
     if arch is None:
         return same[0]
-    exact = [p for p in same if arch in [a.strip() for a in p.arch.split(",")]]
-    runs = [p for p in same if arch_runs_here(p.arch, arch)]
+    exact = [p for p in same if arch in [a.strip() for a in p.arch.split(",")] and runs_on(p, arch)]
+    runs = [p for p in same if runs_on(p, arch)]
     if exact:
         return exact[0]
     if runs:
@@ -184,7 +293,8 @@ def _cert_hint(e):
 
 
 def download(pkg, progress=None):
-    """The package's bytes, verified against the index. Returns (data, verified)."""
+    """The package's bytes, verified against the index. Returns (data, verified).
+    `pkg` is a Package, or one Build of it (pick_build, build_for)."""
     data = _read(pkg.location, progress)
     if pkg.sha256:
         have = hashlib.sha256(data).hexdigest()
