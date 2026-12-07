@@ -625,6 +625,9 @@ class MockDevice(object):
     def run_line(self, line):
         status = 0
         for kind, seg in self.split_connectors(line):
+            # As the firmware does: a sudo that could not ask stops the line.
+            if self.sudo_blocked:
+                return status or 1
             if (kind == "and" and status != 0) or (kind == "or" and status == 0):
                 continue
             if not seg:

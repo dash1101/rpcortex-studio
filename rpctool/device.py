@@ -50,6 +50,11 @@ def _last_line(text):
     return text.replace("\r\n", "\n").split("\n")[-1].split("\r")[-1]
 
 
+
+# sudo as a command word: at the start of the line or after ; & | ( , not inside
+# another word ("pseudo") or a quoted argument's middle.
+_SUDO_WORD = re.compile(r"(?:^|[;&|(]\s*)sudo(?:\s|$)")
+
 class Device(object):
     """One connected device. Construct with a Transport, then connect()."""
 
@@ -350,6 +355,17 @@ class Device(object):
 
     def exec(self, line, timeout=None):
         if self.mode == "link":
+            # A line that says sudo itself gets the password first. Asked for
+            # after, the device has already run what came before the sudo, and
+            # the retry would run it a second time.
+            if self.has_sudo and self._sudo_known is None and _SUDO_WORD.search(line):
+                try:
+                    self.authenticate()
+                except LinkError as e:
+                    # An account that cannot use sudo at all: run the line, and
+                    # the device says why in its own words.
+                    if e.code != "perm":
+                        raise
             return self._with_sudo(lambda: self.link.exec(line, timeout))
         rc, out, timed_out = self.legacy.run(line, timeout)
         return ExecResult(rc, out, False, timed_out)

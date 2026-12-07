@@ -201,6 +201,9 @@ export class FrameReader {
 
 // --- the client --------------------------------------------------------------
 
+// sudo as a command word: at the start of the line or after ; & | ( .
+const SUDO_WORD = /(?:^|[;&|(]\s*)sudo(?:\s|$)/;
+
 export class LinkClient {
   constructor(stream, { reader, onNoise, timing } = {}) {
     this.s = stream;
@@ -421,9 +424,21 @@ export class LinkClient {
   }
 
   // Run a shell line. After `timeout` ms, or when `signal` is aborted, a
-  // Ctrl+C is sent and the result comes back with stopped set. A line the
-  // device says needs sudo is run again after AUTH.
-  exec(line, opts = {}) { return this._withSudo(() => this._exec(line, opts)); }
+  // Ctrl+C is sent and the result comes back with stopped set. A line that
+  // says sudo itself gets AUTH first: asked for after, what came before the
+  // sudo would have run already and the retry would run it again. A line the
+  // device says needs sudo anyway is run again after AUTH.
+  async exec(line, opts = {}) {
+    if (this.hasSudo && this._sudoKnown === null && SUDO_WORD.test(line)) {
+      try {
+        await this.authenticate();
+      } catch (e) {
+        // An account that cannot use sudo: run it, and the device says why.
+        if (!(e instanceof LinkError) || e.code !== "perm") throw e;
+      }
+    }
+    return this._withSudo(() => this._exec(line, opts));
+  }
 
   async _exec(line, { timeout, signal } = {}) {
     const data = LinkClient.encode("EXEC " + line);

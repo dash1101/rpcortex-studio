@@ -431,13 +431,41 @@ class TestSudo(CliCase):
         self.assertNotIn("greet", [r for r in self.requests("EXEC") if "ERR" in r])
         self.assertNotIn("greet", self.dev.installed)
 
-    def test_exec_of_a_sudo_line_retries_after_auth(self):
+    def test_exec_of_a_sudo_line_authenticates_first(self):
         rc, out, err = run_cli(self.dev, ["exec", "sudo pkg remove greet"],
                                env={"RPC_PASSWORD": "rootpw"})
         self.assertEqual(rc, 0, err)
-        self.assertEqual(len(self.requests("EXEC sudo pkg remove greet")), 2,
-                         "sent, refused with ERR sudo, AUTH, sent again")
+        self.assertEqual(self.dev.auths, ["rootpw"])
+        self.assertEqual(len(self.requests("EXEC sudo pkg remove greet")), 1,
+                         "AUTH, then the line once: no refused first try")
         self.assertNotIn("greet", self.dev.installed)
+
+    def test_nothing_in_a_sudo_line_runs_twice(self):
+        # sudo pkg install x; rm x once removed x before the install it was
+        # for: the line ran without AUTH, the rm ran, then the retry failed.
+        src = self.local("x.app", make_app("mine"))
+        rc, out, err = run_cli(self.dev, ["put", src, "/home/root/x.app"], env={})
+        self.assertEqual(rc, 0, err)
+        rc, out, err = run_cli(self.dev, ["exec", "sudo pkg install /home/root/x.app; rm /home/root/x.app"],
+                               env={"RPC_PASSWORD": "rootpw"})
+        self.assertEqual(rc, 0, err)
+        self.assertIn("mine", self.dev.installed)
+        self.assertNotIn("/home/root/x.app", self.dev.fs.files)
+
+    def test_a_blocked_sudo_stops_the_rest_of_the_line(self):
+        # Grace gone between AUTH and the line: the device refuses the sudo,
+        # and what follows it must not have run before the retry.
+        self.dev.files_note = None
+        self.dev.noprompt = True
+        self.dev.capture = bytearray()
+        self.dev.run_line("sudo pkg remove greet; echo after")
+        self.assertNotIn(b"after", bytes(self.dev.capture))
+        self.dev.capture, self.dev.noprompt, self.dev.sudo_blocked = None, False, False
+
+    def test_a_word_containing_sudo_asks_for_nothing(self):
+        rc, out, err = run_cli(self.dev, ["exec", "echo pseudo"], env={"RPC_PASSWORD": "rootpw"})
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.dev.auths, [])
 
     def test_exec_without_sudo_is_the_device_saying_so(self):
         rc, out, err = run_cli(self.dev, ["exec", "pkg remove greet"],

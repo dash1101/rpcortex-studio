@@ -458,7 +458,7 @@ class TestSudoPrompt(TuiCase):
         self.dialog(Prompt)
         self.type("mine.app")
 
-    def test_asks_masked_sends_auth_and_retries(self):
+    def test_asks_masked_sends_auth_then_installs_once(self):
         self.install_local()
         d = self.dialog(Prompt)
         self.assertTrue(d.masked)
@@ -472,8 +472,9 @@ class TestSudoPrompt(TuiCase):
         self.assertEqual(self.dev.auths, [PASSWORD])
         auth = [r for r in self.dev.requests if r.startswith("AUTH")]
         self.assertEqual(len(auth), 1)
-        self.assertEqual(len([r for r in self.dev.requests if "pkg install" in r]), 2,
-                         "the install is repeated after AUTH")
+        installs = [i for i, r in enumerate(self.dev.requests) if "pkg install" in r]
+        self.assertEqual(len(installs), 1, "a sudo line gets its AUTH first and runs once")
+        self.assertLess(self.dev.requests.index(auth[0]), installs[0])
         # Never shown, never kept.
         for frame in self.frames:
             self.assertNotIn(PASSWORD, frame)
