@@ -6,6 +6,12 @@
 
 
 
+## v1.7.1, 2026-12-06
+
+### Fixed
+
+- A command line that says `sudo` (`rpc exec`, the terminal app, the browser tool) now sends the password before the line instead of after the device refuses it. The device used to run everything before the `sudo` and, on firmware before 2.0.884, everything after it too, and then the whole line again once the password was in: `sudo pkg install x; rm x` deleted x before the install could use it. An account that cannot use sudo still gets the device's own explanation.
+
 ## v1.7.0, 2026-12-06
 
 ### New
