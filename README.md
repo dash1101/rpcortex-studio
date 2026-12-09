@@ -7,7 +7,7 @@
 </p>
 
 [RPCortex](https://github.com/dash1101/RPCortex), the OS ·
-**RPCortex Studio**, the computer's side ·
+**RPCortex Studio**, the tools for the computer ·
 [RPCortex-repo](https://github.com/dash1101/RPCortex-repo), the packages ·
 [rpc.novalabs.app](https://rpc.novalabs.app)
 

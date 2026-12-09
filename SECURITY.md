@@ -35,7 +35,9 @@ these is a security problem:
   pairing. The desktop app's SSH key is readable by the computer's account only.
 - **Bluetooth** never sends the pairing secret over the air, and the browser
   keeps it as a non-extractable key.
-- **Passwords** typed for a board or for sudo are sent to the board and not kept.
+- **Passwords** typed for a board or for sudo go only to that board. They are
+  never saved; a sudo password is held in memory for the rest of the connection
+  so a later request does not ask again.
 - **`rpc gateway`** gives an SSH key a terminal on one board, which still asks
   for its own login, and nothing else on the computer.
 - **The desktop app's page** loads only its own files and reaches only the
