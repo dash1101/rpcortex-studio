@@ -1,0 +1,36 @@
+name: Feature request
+description: An idea for rpc, the full-screen app, the desktop app, the browser tool or the Android app.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. Something the board itself should do (a command, a protocol change) belongs in [RPCortex](https://github.com/dash1101/RPCortex/issues), since every part of Studio speaks the same link protocol (LINK.md there).
+  - type: dropdown
+    id: frontend
+    attributes:
+      label: Which part
+      multiple: true
+      options:
+        - rpc (the command-line tool)
+        - rpc tui (the full-screen app)
+        - RPC Studio desktop app
+        - Browser tool (rpc.novalabs.app/studio)
+        - Android app
+        - All of them
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What it is for
+      description: The problem or the thing to be done, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How it could work. A command line, a sketch of a screen or a link to a tool that does it well are all fine.
+    validations:
+      required: true

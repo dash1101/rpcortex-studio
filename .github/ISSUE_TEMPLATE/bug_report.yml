@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in rpc, the full-screen app, the desktop app, the browser tool or the Android app does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. The version of Studio, the computer's system and the board's `ver` are what make a bug fixable.
+
+        - A security problem goes to support@novalabs.app instead of an issue (SECURITY.md).
+        - A problem on the board itself, the same at its own console with no computer attached, belongs in [RPCortex](https://github.com/dash1101/RPCortex/issues).
+        - Questions are quicker on [Discord](https://discord.gg/hcEWwSNDBa).
+  - type: dropdown
+    id: frontend
+    attributes:
+      label: Which part
+      multiple: true
+      options:
+        - rpc (the command-line tool)
+        - rpc tui (the full-screen app)
+        - RPC Studio desktop app
+        - Browser tool (rpc.novalabs.app/studio)
+        - Android app
+        - The network bridge
+        - rpc gateway (SSH to a wired board)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Studio version
+      description: The output of `rpcortex-studio --version` (or `rpc --version`), or the release the desktop or Android app came from.
+      placeholder: rpcortex-studio 1.8.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it was installed
+      options:
+        - The single program from a release
+        - Orbit
+        - pip
+        - Run from a checkout
+        - Desktop app installer
+        - Android APK
+        - Not installed (the browser tool)
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      description: The system and its version, and the browser for the browser tool.
+      placeholder: Windows 11, Ubuntu 24.04, macOS 15 on Apple silicon, Chrome 131
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB cable
+        - Wi-Fi (SSH)
+        - Bluetooth
+        - Not connected to a board
+  - type: textarea
+    id: ver
+    attributes:
+      label: The board's `ver`
+      description: Paste it from the board's console, or from `rpc exec ver`. Leave it empty if no board is involved.
+      placeholder: |
+        RPCortex v2.0.971-beta  (Vela II)
+        Commit: 1a2b3c4  (dev)  [C++ native]
+        GCC 14.2.1   Platform: pico2_w (RP2350)
+        Features: wifi bluetooth ssh sd ...
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands run or the buttons pressed, in order.
+      placeholder: |
+        1. rpc install htop
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened, and what was expected
+      description: Exact output helps most, including any `[rpc]` and `[device]` lines, which show what went over the link.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots of the desktop or browser tool, the serial port name, other programs that had the port open.

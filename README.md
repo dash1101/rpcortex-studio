@@ -1,5 +1,16 @@
 # RPCortex Studio
 
+<p>
+  <a href="https://github.com/dash1101/rpcortex-studio/releases/latest"><img src="https://img.shields.io/github/v/release/dash1101/rpcortex-studio?label=Latest%20Release&color=2dd4be" alt="Latest release"></a>
+  <a href="https://github.com/dash1101/rpcortex-studio/actions/workflows/ci.yml"><img src="https://github.com/dash1101/rpcortex-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://discord.gg/hcEWwSNDBa"><img src="https://img.shields.io/badge/chat-Discord-5865F2" alt="Discord"></a>
+</p>
+
+[RPCortex](https://github.com/dash1101/RPCortex), the OS ·
+**RPCortex Studio**, the computer's side ·
+[RPCortex-repo](https://github.com/dash1101/RPCortex-repo), the packages ·
+[rpc.novalabs.app](https://rpc.novalabs.app)
+
 The computer's side of an [RPCortex](https://github.com/dash1101/RPCortex) v2
 device. It talks to the device over its USB serial console using the link
 protocol ([LINK.md](https://github.com/dash1101/RPCortex/blob/main/LINK.md)),
@@ -590,3 +601,14 @@ A few tests check the tool against the firmware's own files (its default
 package index and the index fixtures). They read a checkout of the RPCortex
 repository named by `RPCORTEX_DIR`, and are skipped without one; CI always
 runs them.
+
+## Contributing
+
+Bug reports and ideas go in [the issues](https://github.com/dash1101/rpcortex-studio/issues/new/choose),
+questions on [Discord](https://discord.gg/hcEWwSNDBa), and security problems by email
+([SECURITY.md](SECURITY.md)). [CONTRIBUTING.md](CONTRIBUTING.md) covers pull requests.
+
+## License
+
+The RPCortex License: the source is public to read and learn from; anything else
+needs written permission. See [LICENSE](LICENSE).

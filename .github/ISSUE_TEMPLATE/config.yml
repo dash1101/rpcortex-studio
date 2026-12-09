@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help
+    url: https://discord.gg/hcEWwSNDBa
+    about: Connecting a board, installing Studio, or whether something is a bug. Ask on Discord.
+  - name: Security problems
+    url: https://github.com/dash1101/rpcortex-studio/blob/main/SECURITY.md
+    about: Report these privately by email, not as an issue. SECURITY.md says how.
+  - name: The OS on the board (RPCortex)
+    url: https://github.com/dash1101/RPCortex/issues
+    about: A problem that shows at the board's own console too belongs to the OS.
+  - name: Package index and the v1 packages
+    url: https://github.com/dash1101/RPCortex-repo/issues
+    about: A package missing from the index, or a download that fails its checksum.
