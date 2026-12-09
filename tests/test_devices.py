@@ -683,6 +683,14 @@ class TestPortUsers(unittest.TestCase):
 
 
 
+try:
+    import serial.tools.list_ports  # noqa: F401
+    HAVE_SERIAL = True
+except ImportError:
+    HAVE_SERIAL = False
+
+
+@unittest.skipUnless(HAVE_SERIAL, "needs pyserial's port list to stand in for")
 class PortListWhileABoardRestarts(unittest.TestCase):
     """pyserial's list fails outright if a board leaves the bus while it is read
     (seen as a TypeError over idVendor while a Pico beside the board being
