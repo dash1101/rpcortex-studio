@@ -1112,6 +1112,25 @@ def _after_flash(ctx, a, serial=None):
     return 0
 
 
+# What 'update system install' says while the boot fetch is running.
+_SYS_BUSY = "being fetched already"
+
+
+def _install_system_packages(dev, timeout=180.0, every=5.0, sleep=time.sleep, clock=time.monotonic):
+    """'sudo update system install', waiting out the board's own boot fetch.
+
+    A board with Wi-Fi fetches its system packages itself once it has joined, and
+    turns a second install away while that runs. Trying again is a safe probe: it
+    is refused at once while the fetch runs, and once it has finished it either
+    finds everything there or installs what is missing. Returns the last result."""
+    r = dev.exec("sudo update system install", 300)
+    end = clock() + timeout
+    while r.rc != 0 and _SYS_BUSY in (r.text or "") and clock() < end:
+        sleep(every)
+        r = dev.exec("sudo update system install", 300)
+    return r
+
+
 def _system_packages(ctx, port):
     """After a flash, the system packages of the build now running: commands of the
     OS that live in packages rather than the firmware (RPCortex v2's PACKAGES.md,
@@ -1137,7 +1156,7 @@ def _system_packages(ctx, port):
         if r.rc == 0 or "installed" not in (r.text or ""):
             return
         ctx.note("Installing this build's system packages (top, fetch, settings)...")
-        r = dev.exec("sudo update system install", 300)
+        r = _install_system_packages(dev)
         text = r.text.strip()
         if text:
             out(text)

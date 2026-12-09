@@ -1,10 +1,10 @@
 # Changelog
 
+## Unreleased
 
+### Fixed
 
-
-
-
+- After `rpc flash` on a board with Wi-Fi, installing the system packages no longer reports a failure when the board is already fetching them itself at boot. Studio waits for the board's own fetch (up to three minutes) and installs only what is still missing.
 
 ## v1.8.0, 2026-12-07
 

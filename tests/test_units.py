@@ -162,6 +162,49 @@ class TestFlash(unittest.TestCase):
         self.assertFalse(flash.picotool_load("x.uf2", which=lambda n: None))
 
 
+class TestSystemPackagesAfterFlash(unittest.TestCase):
+    """A board with Wi-Fi fetches its system packages itself at boot and turns a
+    second install away meanwhile; the step after a flash waits that out."""
+
+    class _R:
+        def __init__(self, rc, text):
+            self.rc, self.text = rc, text
+
+    class _Dev:
+        def __init__(self, answers):
+            self.answers, self.calls = list(answers), []
+
+        def exec(self, cmd, timeout):
+            self.calls.append(cmd)
+            return self.answers.pop(0)
+
+    def _run(self, answers, timeout=60.0):
+        from rpctool import cli
+        t = [0.0]
+        dev = self._Dev(answers)
+        r = cli._install_system_packages(dev, timeout=timeout, every=5.0,
+                                         sleep=lambda s: t.__setitem__(0, t[0] + s),
+                                         clock=lambda: t[0])
+        return r, dev
+
+    def test_waits_for_the_boot_fetch(self):
+        busy = self._R(1, "The system packages are being fetched already (at boot): try again shortly.")
+        r, dev = self._run([busy, busy, self._R(0, "3 installed")])
+        self.assertEqual(r.rc, 0)
+        self.assertEqual(len(dev.calls), 3)
+
+    def test_a_real_failure_is_not_retried(self):
+        r, dev = self._run([self._R(1, "Could not download top.")])
+        self.assertEqual(r.rc, 1)
+        self.assertEqual(len(dev.calls), 1)
+
+    def test_gives_up_after_the_timeout(self):
+        busy = self._R(1, "being fetched already")
+        r, dev = self._run([busy] * 50, timeout=20.0)
+        self.assertEqual(r.rc, 1)
+        self.assertLessEqual(len(dev.calls), 6)
+
+
 class TestQuote(unittest.TestCase):
     def test_quote(self):
         self.assertEqual(quote("/home/root/a.txt"), "/home/root/a.txt")
