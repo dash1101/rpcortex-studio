@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Email **support@novalabs.app** with "security" in the subject. Please don't open
+Report it privately on GitHub with **Report a vulnerability** under this repository's Security tab (https://github.com/dash1101/rpcortex-studio/security/advisories/new), or email **support@novalabs.app** with "security" in the subject. Please don't open
 a public issue for it. A useful report names the Studio version
 (`rpcortex-studio --version`), the computer's system, which part is affected,
 what an attacker needs and what they get, and the steps.
