@@ -590,6 +590,22 @@ class TestPortsAndFlash(CliCase):
             with self.assertRaises(support.cli.RpcError):
                 transport.choose_port(None)
 
+    def test_an_esp32_on_its_own_usb_is_used_when_it_is_the_only_board(self):
+        esp32 = [("/dev/ttyACM4", "esp32", "ESP32 (Espressif USB)")]
+        with support.no_real_ports(), mock.patch.object(support.esp, "list_ports", lambda: esp32):
+            self.assertEqual(transport.choose_port(None), "/dev/ttyACM4")
+            # Never for a .uf2, and never past a Pico.
+            with self.assertRaises(support.cli.RpcError):
+                transport.choose_port(None, esp32=False)
+            b = transport.PortInfo("/dev/b", "", 0x2E8A, 0x0011, "Nova Labs", "RPCortex", "")
+            with mock.patch.object(transport, "list_candidates", lambda **kw: [b]):
+                self.assertEqual(transport.choose_port(None), "/dev/b")
+        # A USB serial bridge could be anything: not picked on a guess.
+        bridge = [("/dev/ttyUSB0", "maybe", "USB serial, CH343")]
+        with support.no_real_ports(), mock.patch.object(support.esp, "list_ports", lambda: bridge):
+            with self.assertRaises(support.cli.RpcError):
+                transport.choose_port(None)
+
     def make_uf2(self, family):
         import struct
         blocks = []

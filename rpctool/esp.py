@@ -85,16 +85,21 @@ def default_offset(info):
 
 
 def esptool_cmd():
-    """How to run esptool here: the program, or the module under this Python."""
+    """How to run esptool here: the program, the copy built into a standalone RPC
+    Studio program (run again with --run-esptool, studio.py), or the module under
+    this Python."""
     exe = shutil.which("esptool") or shutil.which("esptool.py")
     if exe:
         return [exe]
     try:
         import esptool  # noqa: F401
-        return [sys.executable, "-m", "esptool"]
     except ImportError:
         raise RpcError("esptool is not installed. 'pip install esptool' (it talks to ESP32 "
-                       "boards over their serial port), then run this again.")
+                       "boards over their serial port), then run this again. The RPC Studio "
+                       "programs on its releases page have it built in.")
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--run-esptool"]
+    return [sys.executable, "-m", "esptool"]
 
 
 def run(args, port, runner=None, quiet=False):
@@ -123,9 +128,27 @@ def parse_identity(text):
     return out
 
 
+# The chips whose own USB port (USB Serial/JTAG) leaves them in the boot ROM's
+# download mode after esptool's usual hard reset: "boot:0x0 (DOWNLOAD(USB/UART0))
+# ... waiting for download", and nothing runs until another reset (seen on an
+# ESP32-S3 N16R8, 2026-12-09). A watchdog reset starts the firmware, over that port
+# and over a USB serial bridge alike, so it ends every esptool run on these chips.
+WATCHDOG_AFTER = ("ESP32-S3",)
+
+
+def after_args(info):
+    """esptool's --after for the board `info` describes: a watchdog reset for the
+    chips above, esptool's default otherwise."""
+    chip = ((info or {}).get("chip") or "").upper()
+    if any(chip.startswith(c.upper()) for c in WATCHDOG_AFTER):
+        return ["--after", "watchdog-reset"]
+    return []
+
+
 def identify(port, runner=None):
     info = parse_identity(run(["chip-id"], port, runner))
-    info.update({k: v for k, v in parse_identity(run(["flash-id"], port, runner)).items()
+    # The second run is the last one for `rpc esp info`: it leaves the board running.
+    info.update({k: v for k, v in parse_identity(run(after_args(info) + ["flash-id"], port, runner)).items()
                  if k not in info})
     return info
 
@@ -172,7 +195,7 @@ def backup(port, dest=None, info=None, runner=None, out=sys.stderr, baud=921600)
     out.write("Backing up %s of %s on %s to %s (a few minutes)...\n"
               % (info.get("flash"), info.get("chip", "the board"), port, dest))
     out.flush()
-    run(["--baud", str(baud), "read-flash", "0", hex(size), dest], port, runner)
+    run(after_args(info) + ["--baud", str(baud), "read-flash", "0", hex(size), dest], port, runner)
     return dest
 
 
@@ -194,5 +217,5 @@ def flash(port, path, offset=None, no_backup=False, runner=None, out=sys.stderr,
         backup(port, info=info, runner=runner, out=out, baud=baud)
     out.write("Writing %s at %#x...\n" % (os.path.basename(path), offset))
     out.flush()
-    run(["--baud", str(baud), "write-flash", hex(offset), path], port, runner)
+    run(after_args(info) + ["--baud", str(baud), "write-flash", hex(offset), path], port, runner)
     return offset

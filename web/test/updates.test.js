@@ -7,7 +7,7 @@ import { test, eq, ok, rejects, run } from "./harness.js";
 import { enterLink, RpcError, DigestError, TimeoutError, sha256hex } from "../js/link.js";
 import {
   parseManifest, manifestFor, loadReleases, uf2Expect, imageUrl, fetchBytes, binChip, uf2Chip,
-  sniffImage, bootselChip, writeUf2, otaLine, otaUpdate, sendImage, runAtConsole, FROM_FILE, IMAGE_PATH, consoleText, fromFileExec,
+  sniffImage, bootselChip, writeUf2, espImage, checkFactory, isEsp, CHIP, otaLine, otaUpdate, sendImage, runAtConsole, FROM_FILE, IMAGE_PATH, consoleText, fromFileExec,
   ROLLBACK_IMG,
 } from "../js/updates.js";
 import { verdict, deviceVersion } from "../js/version.js";
@@ -124,6 +124,42 @@ test("which chip an image is for, and which a BOOTSEL drive is", () => {
   eq(bootselChip("UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n"), "RP2350");
   eq(bootselChip("UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n"), "RP2040");
   eq(bootselChip("hello"), null);
+});
+
+// An ESP image as ESP-IDF writes one: magic 0xE9, the chip id at byte 12, and for
+// a whole flash a partition table (0xAA 0x50) at 0x8000.
+function fakeEsp(chipId, full, size = 0x9000) {
+  const b = new Uint8Array(size);
+  b[0] = 0xe9;
+  b[12] = chipId & 0xff;
+  b[13] = chipId >> 8;
+  if (full) { b[0x8000] = 0xaa; b[0x8001] = 0x50; }
+  return b;
+}
+
+test("an ESP32-S3: its images, its checksum, and no BOOTSEL", async () => {
+  ok(isEsp("esp32s3") && !isEsp("pico2_w") && !isEsp(undefined), "which boards are ESP32s");
+  eq(espImage(fakeEsp(9, true)), { chip: "ESP32-S3", full: true });
+  eq(espImage(fakeEsp(9, false)), { chip: "ESP32-S3", full: false });
+  eq(espImage(fakeBin("RP2350")), null, "a Pico image is not an ESP one");
+  eq(binChip(fakeEsp(9, false)), CHIP.esp32s3, "an S3 app passes the board check");
+  eq(binChip(fakeEsp(5, false)), "ESP32-C3", "another chip's app is told apart");
+  eq(binChip(fakeEsp(9, true)), null, "a whole flash is never sent as an update");
+  eq(checkFactory(fakeEsp(9, true), "esp32s3").chip, "ESP32-S3");
+  let err = null;
+  try { checkFactory(fakeEsp(9, false), "esp32s3"); } catch (e) { err = e; }
+  ok(err instanceof RpcError, "an app alone is not a factory image");
+  err = null;
+  try { checkFactory(fakeEsp(5, true), "esp32s3"); } catch (e) { err = e; }
+  ok(err instanceof RpcError && /ESP32-C3/.test(err.message), "another chip's image is refused");
+  const factory = fakeEsp(9, true);
+  const sha = await sha256hex(factory);
+  const history = [{ build: 980, assets: [
+    { board: "esp32s3", kind: "bin", sha256: "1".repeat(64) },
+    { board: "esp32s3", kind: "factory", size: factory.length, sha256: sha }] }];
+  eq(uf2Expect(history, "esp32s3", 980, "factory").sha256, sha, "the factory checksum, not the app's");
+  eq(uf2Expect(history, "esp32s3", 980), null, "an ESP32 has no .uf2");
+  eq(imageUrl(BASE, "esp32s3", "factory.bin"), BASE + "rpcortex-v2-esp32s3.factory.bin");
 });
 
 test("the console as a person sees it: CRLF ends a line, a lone CR redraws it", () => {

@@ -187,18 +187,70 @@ def uf2_source(entry, history=None):
         url = url[:-4] + ".uf2"
     else:
         url = posixpath.join(posixpath.dirname(url), "rpcortex-v2-{}.uf2".format(entry.get("name")))
-    sha = None
-    build = (entry.get("ver", "").split(".") + [""])[2] if entry.get("ver") else ""
+    return url, _asset_sha(entry, history, "uf2")
+
+
+def is_esp(board):
+    """Whether a board name is an ESP32 one ("esp32s3"): written with esptool from a
+    computer, not through a BOOTSEL drive."""
+    return (board or "").lower().startswith("esp32")
+
+
+def _asset_sha(entry, history, kind):
+    """The SHA-256 releases.json gives the `kind` asset of a manifest entry's board,
+    from the newest release whose build is the entry's."""
+    build = (entry.get("ver", "").split(".") + ["", ""])[2] if entry.get("ver") else ""
     for rel in (history or {}).get("releases", []):
         if build and str(rel.get("build", "")) != build:
             continue
         for a in rel.get("assets", []):
-            if a.get("board") == entry.get("name") and a.get("kind") == "uf2" and a.get("sha256"):
-                sha = a["sha256"].lower()
-                break
-        if sha:
-            break
-    return url, sha
+            if a.get("board") == entry.get("name") and a.get("kind") == kind and a.get("sha256"):
+                return a["sha256"].lower()
+    return None
+
+
+def factory_source(entry, history=None):
+    """(url, sha256 or None) of an ESP32 board's whole-flash image: the merged one
+    for offset 0 (bootloader, partition table and the app; not the filesystem), which
+    tools/release.py writes beside the app as <name>.factory.bin. Its digest is the
+    release's "factory" asset."""
+    url = entry.get("url", "")
+    if url.endswith(".bin"):
+        url = url[:-4] + ".factory.bin"
+    else:
+        url = posixpath.join(posixpath.dirname(url), "rpcortex-v2-{}.factory.bin".format(entry.get("name")))
+    return url, _asset_sha(entry, history, "factory")
+
+
+def image_source(entry, history=None):
+    """(url, sha256 or None, kind) of what is written from a computer for this entry's
+    board: the .factory.bin for an ESP32, the .uf2 for a Pico."""
+    if is_esp(entry.get("name")):
+        url, sha = factory_source(entry, history)
+        return url, sha, "factory"
+    url, sha = uf2_source(entry, history)
+    return url, sha, "uf2"
+
+
+def download_factory(url, sha, progress=None):
+    """An ESP32 whole-flash image, checked against `sha` when there is one and
+    refused unless it is one (an ESP image with a partition table, for offset 0).
+    Returns (data, verified)."""
+    from rpctool import esp as _esp
+    data = read_source(url, progress)
+    verified = False
+    if sha:
+        have = hashlib.sha256(data).hexdigest()
+        if have != sha:
+            raise DigestMismatch("The image does not match the release's checksum.\n"
+                                 "  expected  {}\n  received  {}\nNothing was written."
+                                 .format(sha, have))
+        verified = True
+    info = _esp.image_info(data)
+    if not info or not info["full"]:
+        raise RpcError("{} is not a whole-flash ESP image; nothing was written."
+                       .format(posixpath.basename(url) or url))
+    return data, verified
 
 
 def download_uf2(url, sha, progress=None):

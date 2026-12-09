@@ -22,9 +22,14 @@ export const RELEASES_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCo
 export const IMAGE_PATH = "/os/update.bin";
 export const ROLLBACK_IMG = "/os/rollback.img";
 
-export const CHIP = { pico2_w: "RP2350", pico2: "RP2350", pico_w: "RP2040", pico: "RP2040" };
-export const RADIO = { pico2_w: true, pico_w: true, pico2: false, pico: false };
-export const BOARD_NAMES = { pico2_w: "Pico 2 W", pico2: "Pico 2", pico_w: "Pico W", pico: "Pico" };
+export const CHIP = { pico2_w: "RP2350", pico2: "RP2350", pico_w: "RP2040", pico: "RP2040", esp32s3: "ESP32-S3" };
+export const RADIO = { pico2_w: true, pico_w: true, pico2: false, pico: false, esp32s3: true };
+export const BOARD_NAMES = { pico2_w: "Pico 2 W", pico2: "Pico 2", pico_w: "Pico W", pico: "Pico", esp32s3: "ESP32-S3" };
+
+// An ESP32 board has no BOOTSEL drive. From a computer it is written with esptool:
+// the release's whole-flash image (<board>.factory.bin, for offset 0, beside the
+// app .bin that over-the-air updates use). `rpc flash latest` does that, checked.
+export const isEsp = (board) => /^esp32/i.test(String(board || ""));
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -76,9 +81,9 @@ export function releaseFor(history, build) {
 export function imageUrl(base, board, kind) { return `${base}rpcortex-v2-${board}.${kind}`; }
 
 // What the .uf2 must hash to: the release whose build latest.json names.
-export function uf2Expect(history, board, build) {
+export function uf2Expect(history, board, build, kind = "uf2") {
   const r = releaseFor(history, build);
-  const a = r && (r.assets || []).find((x) => x.board === board && x.kind === "uf2");
+  const a = r && (r.assets || []).find((x) => x.board === board && x.kind === kind);
   return a ? { sha256: String(a.sha256 || "").toLowerCase(), size: Number(a.size || 0), release: r } : null;
 }
 
@@ -125,7 +130,20 @@ export async function fetchBytes(url, { sha256, size, progress, signal, fetchFn 
 // RP2350, after the 256-byte second stage at 0x100 on RP2040. update.cpp
 // accepts both places, so an image for the other chip would pass its check
 // and leave the board needing BOOTSEL. The page checks first.
+// An ESP image (magic 0xE9) names its chip in its extended header: byte 12, 16
+// bits. `full` when a partition table sits at 0x8000: a whole flash for offset 0
+// (the release's .factory.bin), not an app.
+const ESP_CHIPS = { 0x0000: "ESP32", 0x0002: "ESP32-S2", 0x0005: "ESP32-C3", 0x0009: "ESP32-S3", 0x000c: "ESP32-C2", 0x000d: "ESP32-C6", 0x0010: "ESP32-H2" };
+export function espImage(data) {
+  if (!data || data.length < 24 || data[0] !== 0xe9) return null;
+  const id = data[12] | (data[13] << 8);
+  const full = data.length > 0x8002 && data[0x8000] === 0xaa && data[0x8001] === 0x50;
+  return { chip: ESP_CHIPS[id] || "an unknown ESP chip", full };
+}
+
 export function binChip(data) {
+  const e = espImage(data);
+  if (e) return e.full ? null : e.chip;          // an app; a whole flash is not sent to a board
   if (!data || data.length < 0x108) return null;
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const sane = (off) => {
@@ -474,6 +492,15 @@ function consoleView(pre) {
   };
 }
 
+// A release's .factory.bin for an ESP32 board: an ESP image of that chip, whole
+// (a partition table at 0x8000), or it is refused.
+export function checkFactory(data, board) {
+  const e = espImage(data);
+  if (!e || !e.full) throw new RpcError(`The release's ${board} image is not a whole-flash ESP image.`);
+  if (CHIP[board] && e.chip !== CHIP[board]) throw new RpcError(`The release's ${board} image is built for the ${e.chip}, not the ${CHIP[board]}.`);
+  return e;
+}
+
 export function firmwarePane(ctx) {
   const { el, ask, human, explain } = ctx;
   const $ = (s) => document.querySelector(s);
@@ -556,9 +583,12 @@ export function firmwarePane(ctx) {
     $("#fw-send").dataset.off = !h || !entry ? "1" : "0";
     $("#fw-send-file").dataset.off = !h ? "1" : "0";
     $("#fw-uf2").dataset.off = !entry ? "1" : "0";
-    $("#fw-uf2-write").dataset.off = !entry ? "1" : "0";
-    $("#fw-uf2-write").hidden = typeof globalThis.showDirectoryPicker !== "function";
-    $("#fw-uf2-hint").textContent = typeof globalThis.showDirectoryPicker === "function"
+    $("#fw-uf2-write").dataset.off = !entry || isEsp(b) ? "1" : "0";
+    $("#fw-uf2-write").hidden = typeof globalThis.showDirectoryPicker !== "function" || isEsp(b);
+    $("#fw-uf2").textContent = isEsp(b) ? "Save the .factory.bin" : "Save the .uf2";
+    $("#fw-uf2-hint").textContent = isEsp(b)
+      ? `The ${BOARD_NAMES[b] || b} has no BOOTSEL drive; it is written with esptool. From a computer, 'rpc flash latest' (RPC Studio's command line) downloads the release's image, checks it, backs the board up and writes it. Or save the .factory.bin here and write it at offset 0 with esptool. Files on the board are kept.`
+      : typeof globalThis.showDirectoryPicker === "function"
       ? "Reset to BOOTSEL, then choose the drive that appears and the page writes the image onto it. Or save the .uf2 and drag it there yourself."
       : globalThis.__TAURI__
         // The desktop app: its Save dialog can put the file straight onto the drive.
@@ -733,6 +763,8 @@ export function firmwarePane(ctx) {
     if (file) {
       data = new Uint8Array(await file.arrayBuffer());
       const s = sniffImage(data);
+      const e = espImage(data);
+      if (e && e.full) throw new RpcError(`${file.name} is a whole-flash image, for offset 0 with esptool ('rpc flash ${file.name}'); an update sends the app .bin.`);
       if (s.chip && CHIP[b] && s.chip !== CHIP[b]) {
         throw new RpcError(`${file.name} is built for the ${s.chip}, and this board is an ${CHIP[b]}. Writing it would leave the board needing BOOTSEL, so it was not sent.`);
       }
@@ -820,6 +852,7 @@ export function firmwarePane(ctx) {
     const entry = manifestFor(R.manifest, b);
     if (!entry) throw new RpcError(`The latest release has no image for the ${b} board.`);
     if (P.uf2 && P.uf2.board === b && P.uf2.ver === entry.ver) return P.uf2;
+    if (isEsp(b)) return getFactory(R, b, entry);
     const want = uf2Expect(R.history, b, buildOf(entry.ver));
     const steps = stepList(el, $("#fw-steps"), ["Download the .uf2"]);
     steps.start(0);
@@ -839,16 +872,39 @@ export function firmwarePane(ctx) {
     }
   }
 
+  // An ESP32's whole-flash image, checked against the release's "factory" asset.
+  async function getFactory(R, b, entry) {
+    const want = uf2Expect(R.history, b, buildOf(entry.ver), "factory");
+    const steps = stepList(el, $("#fw-steps"), ["Download the .factory.bin"]);
+    steps.start(0);
+    try {
+      const got = await fetchBytes(imageUrl(base, b, "factory.bin"), {
+        sha256: want && want.sha256, size: want && want.size,
+        progress: (a, t) => steps.start(0, `${human(a)} of ${human(t)}`),
+      });
+      checkFactory(got.data, b);
+      steps.done(0, `${human(got.data.length)}${got.verified ? ", SHA-256 matches the release" : ", unverified: the release notes list no checksum for it"}.`);
+      P.uf2 = { board: b, ver: entry.ver, data: got.data, name: `rpcortex-v2-${b}.factory.bin` };
+      return P.uf2;
+    } catch (e) {
+      steps.fail(0, explain(e));
+      throw e;
+    }
+  }
+
   async function saveUf2() {
     busy(true);
     try {
       const u = await getUf2();
       ctx.saveFile(u.data, u.name);
-      ctx.toast(`Saved ${u.name}. Reset the board to BOOTSEL and drag it onto the drive.`);
+      ctx.toast(isEsp(u.board)
+        ? `Saved ${u.name}. Write it at offset 0 with esptool (or run 'rpc flash latest' instead).`
+        : `Saved ${u.name}. Reset the board to BOOTSEL and drag it onto the drive.`);
     } finally { busy(false); }
   }
 
   async function writeToDrive() {
+    if (isEsp(board())) throw new RpcError("An ESP32 has no BOOTSEL drive; save the .factory.bin, or run 'rpc flash latest'.");
     busy(true);
     try {
       const u = await getUf2();
