@@ -31,6 +31,14 @@ def image(chip=0x0009, full=True, size=0x9000):
     return bytes(b)
 
 
+def verb(args):
+    """The esptool command in a list of arguments, past the options before it."""
+    i = 0
+    while i < len(args) and args[i].startswith("--"):
+        i += 2
+    return args[i] if i < len(args) else None
+
+
 class Recorder:
     def __init__(self):
         self.calls = []
@@ -38,7 +46,7 @@ class Recorder:
     def __call__(self, cmd, **kw):
         args = cmd[cmd.index("--port") + 2:]
         self.calls.append(args)
-        text = CHIP_ID if args == ["chip-id"] else FLASH_ID if args == ["flash-id"] else ""
+        text = CHIP_ID if verb(args) == "chip-id" else FLASH_ID if verb(args) == "flash-id" else ""
         if "read-flash" in args:
             open(args[-1], "wb").close()
         return SimpleNamespace(returncode=0, stdout=text, stderr="")
@@ -68,6 +76,27 @@ class Images(unittest.TestCase):
         self.assertIn("94a990310fd0", esp.backup_name(info))
 
 
+class Finding(unittest.TestCase):
+    def test_a_standalone_program_runs_its_own_esptool(self):
+        from unittest import mock
+        fake = SimpleNamespace(calls=[])
+        fake._main = lambda: fake.calls.append(list(sys.argv))
+        with mock.patch("shutil.which", lambda n: None), \
+                mock.patch.dict(sys.modules, {"esptool": fake}), \
+                mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "argv", list(sys.argv)):
+            self.assertEqual(esp.esptool_cmd(), [sys.executable, "--run-esptool"])
+            import studio
+            self.assertEqual(studio.run(["--run-esptool", "--port", "/dev/x", "chip-id"]), 0)
+        self.assertEqual(fake.calls, [["esptool", "--port", "/dev/x", "chip-id"]])
+
+    def test_otherwise_the_module(self):
+        from unittest import mock
+        with mock.patch("shutil.which", lambda n: None), \
+                mock.patch.dict(sys.modules, {"esptool": SimpleNamespace()}):
+            self.assertEqual(esp.esptool_cmd(), [sys.executable, "-m", "esptool"])
+
+
 class Writing(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -86,10 +115,21 @@ class Writing(unittest.TestCase):
         open(self.img, "wb").write(image())
         rec = Recorder()
         esp.flash("/dev/x", self.img, runner=rec, out=io.StringIO())
-        verbs = [c[2] if c[0] == "--baud" else c[0] for c in rec.calls]
+        verbs = [verb(c) for c in rec.calls]
         self.assertEqual(verbs, ["chip-id", "flash-id", "read-flash", "write-flash"])
         self.assertEqual(rec.calls[2][-2], hex(16 << 20))
         self.assertEqual(rec.calls[3][-2:], ["0x0", self.img])
+
+    def test_an_s3_is_left_running_not_in_download_mode(self):
+        # Over its own USB port, esptool's hard reset leaves an S3 waiting in the
+        # boot ROM; every run after the chip is known ends in a watchdog reset.
+        open(self.img, "wb").write(image())
+        rec = Recorder()
+        esp.flash("/dev/x", self.img, runner=rec, out=io.StringIO())
+        self.assertEqual(rec.calls[0], ["chip-id"])
+        for c in rec.calls[1:]:
+            self.assertEqual(c[:2], ["--after", "watchdog-reset"], c)
+        self.assertEqual(esp.after_args({"chip": "ESP32-C3 (QFN32)"}), [])
 
     def test_an_existing_backup_is_not_taken_again(self):
         open(os.path.join(self.home.name, "esp32-s3-94a990310fd0-x.bin"), "wb").close()

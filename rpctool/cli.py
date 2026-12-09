@@ -5,10 +5,13 @@ Exit status: 0 success; 1 failure (for exec, the command's own status);
 """
 import argparse
 import getpass
+import glob
 import os
 import posixpath
 import re
+import shutil
 import sys
+import tempfile
 import time
 
 from . import __version__
@@ -999,16 +1002,212 @@ def cmd_esp(ctx, a):
         out("Saved {}".format(dest))
         return 0
     if a.action == "flash":
-        if not a.file:
-            raise RpcError("rpc esp flash <image.bin>")
+        if not a.file or a.file == "latest":
+            # The latest release's image for the board, as `rpc flash latest`.
+            return _flash_latest_esp(ctx, a, "esp32s3", port)
         off = int(a.offset, 0) if a.offset else None
         _esp.flash(port, a.file, offset=off, no_backup=a.no_backup)
         out("Done. The board restarts into what was written.")
         return 0
-    raise RpcError("rpc esp info | backup [file] | flash <image.bin>")
+    raise RpcError("rpc esp info | backup [file] | flash [image.bin | latest]")
+
+
+# --- rpc flash latest -----------------------------------------------------------
+#
+# The image for the board from the latest release (releases/latest.json and
+# releases.json in the OS repository, written by its tools/release.py), checked
+# against the release's SHA-256 before anything is written: the .uf2 for a Pico
+# through its BOOTSEL drive, the whole-flash .factory.bin for an ESP32 through
+# esptool (the board backed up first, as for any ESP image).
+
+# The chip each ESP32 board's image must be for (esp.image_info's names).
+ESP_CHIPS = {"esp32s3": "ESP32-S3"}
+
+
+def _release_files(base):
+    """(latest.json, releases.json) at `base`: a URL or a folder; the OS repository's
+    releases/ on GitHub when not given."""
+    from .tui import firmware as _fw
+    if not base:
+        return _fw.MANIFEST_URL, _fw.HISTORY_URL
+    sep = "" if base.endswith(("/", os.sep)) else ("/" if "://" in base else os.sep)
+    return base + sep + "latest.json", base + sep + "releases.json"
+
+
+def _localize(url, base):
+    """An image's URL from the manifest, read from `base` instead when that is a
+    folder (a copy of releases/ on this computer): the same file name there."""
+    if base and "://" not in base:
+        return os.path.join(base, url.rsplit("/", 1)[-1])
+    return url
+
+
+def _same_port(a, b):
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except (OSError, ValueError):
+        return a == b
+
+
+def _is_esp_port(port):
+    """Whether a named port is one esp.list_ports offers (Espressif's own USB, or a
+    USB serial bridge): never a Pico, whose ports carry the Raspberry Pi id."""
+    return any(_same_port(port, dev) for dev, _kind, _what in _esp.list_ports())
+
+
+def _stable_port(port):
+    """A port's /dev/serial/by-id name where there is one: an ESP32's own USB port
+    comes back after a reset possibly under another ttyACM number."""
+    real = os.path.realpath(port)
+    for p in sorted(glob.glob("/dev/serial/by-id/*")):
+        if os.path.realpath(p) == real:
+            return p
+    return port
+
+
+def _latest_board(ctx, a):
+    """(board, ESP32 port or None) for `rpc flash latest`: --board, else what is
+    plugged in. An ESP32 is told by its USB port (nothing is opened to ask); a Pico
+    is asked over the link which board it is."""
+    port = getattr(a, "port", None) or os.environ.get("RPC_PORT", "").strip() or None
+    board = getattr(a, "board", None)
+    if board:
+        board = board.lower()
+        return board, (_esp_port(a) if _fw_is_esp(board) else None)
+    if port:
+        if _is_esp_port(port):
+            return "esp32s3", port
+        have = _board_on(ctx)
+        if not have:
+            raise RpcError("Could not ask the board on {} which it is; say with --board "
+                           "(pico2_w, pico2, pico_w, pico or esp32s3).".format(port))
+        return have, None
+    picos = [p for p in transport.list_candidates() if p.rpcortex]
+    esps = _esp.list_ports()
+    if picos and esps:
+        raise RpcError("A Pico and a possible ESP32 are both plugged in; name the board with "
+                       "--port or --board.")
+    if esps:
+        return "esp32s3", _esp_port(a)
+    if picos:
+        have = _board_on(ctx)
+        if not have:
+            raise RpcError("Could not ask the board which it is; say with --board "
+                           "(pico2_w, pico2, pico_w or pico).")
+        return have, None
+    raise RpcError("No board found to flash. Plug one in, or say which with --board "
+                   "(a Pico already in BOOTSEL needs it).")
+
+
+def _fw_is_esp(board):
+    from .tui import firmware as _fw
+    return _fw.is_esp(board)
+
+
+def _read_release(a):
+    """(entry for the board, the history, base) from the release files."""
+    from .tui import firmware as _fw
+    base = getattr(a, "releases", None)
+    m_url, h_url = _release_files(base)
+    manifest = _fw.load_json(m_url)
+    try:
+        history = _fw.load_json(h_url)
+    except RpcError:
+        history = None
+    return manifest, history, base
+
+
+def _flash_latest_esp(ctx, a, board, port):
+    from .tui import firmware as _fw
+    manifest, history, base = _read_release(a)
+    entry = _fw.board_entry(manifest, board)
+    if entry is None:
+        raise RpcError("The latest release has no image for the {}.".format(board))
+    url, sha = _fw.factory_source(entry, history)
+    url = _localize(url, base)
+    ver = _fw.display_ver(entry)
+    name = url.replace("\\", "/").rsplit("/", 1)[-1]
+    ctx.note("Downloading {} for the {} ({}).".format(ver, board, name))
+    data, verified = _fw.download_factory(url, sha)
+    want = ESP_CHIPS.get(board)
+    info = _esp.image_info(data)
+    if want and not info["chip"].upper().startswith(want.upper()):
+        raise RpcError("{} is built for an {}, not an {}. Nothing was written."
+                       .format(name, info["chip"], want))
+    if verified:
+        ctx.note("{} matches the release's SHA-256 ({}...).".format(name, sha[:16]))
+    else:
+        ctx.note("The release publishes no SHA-256 for {}; only that it is a whole-flash {} "
+                 "image was checked.".format(name, want or "ESP32"))
+    port = _stable_port(port)
+    d = tempfile.mkdtemp(prefix="rpc-esp-")
+    try:
+        path = os.path.join(d, name or "firmware.factory.bin")
+        with open(path, "wb") as f:
+            f.write(data)
+        _esp.flash(port, path, offset=0, no_backup=getattr(a, "no_backup", False), out=sys.stderr)
+    finally:
+        shutil.rmtree(d, True)
+    out("Wrote {} ({}) to the {} on {}. Its files are kept (the filesystem is not part "
+        "of the image).".format(ver, human(len(data)), board, port))
+    return _after_esp_flash(ctx, a, port)
+
+
+def _after_esp_flash(ctx, a, port, timeout=30.0, sleep=time.sleep):
+    """esptool restarts the board when it is done; wait for its port to be there again.
+    Nothing is typed at it: an ESP32 has no system packages to see to."""
+    if getattr(a, "no_wait_port", False):
+        return 0
+    if port.startswith("/dev/"):
+        present = lambda: os.path.exists(port)               # noqa: E731
+    else:
+        present = lambda: any(_same_port(port, dev) for dev, _k, _w in _esp.list_ports())  # noqa: E731
+    sleep(1.0)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if present():
+            out("Back on {}.".format(port))
+            return 0
+        sleep(0.5)
+    ctx.note("The board's port has not come back yet; give it a moment ('rpc ports').")
+    return 0
+
+
+def _flash_latest(ctx, a):
+    from .tui import firmware as _fw
+    board, esp_port = _latest_board(ctx, a)
+    if _fw.is_esp(board):
+        return _flash_latest_esp(ctx, a, board, esp_port)
+    manifest, history, base = _read_release(a)
+    entry = _fw.board_entry(manifest, board)
+    if entry is None:
+        raise RpcError("The latest release has no image for the {}.".format(board))
+    url, sha = _fw.uf2_source(entry, history)
+    url = _localize(url, base)
+    ver = _fw.display_ver(entry)
+    name = "rpcortex-v2-{}.uf2".format(board)
+    ctx.note("Downloading {} for the {} ({}).".format(ver, board, name))
+    data, verified = _fw.download_uf2(url, sha)
+    want = _flash.uf2_board(data)
+    if want and want != board:
+        raise RpcError("The release's {} image says it is for a {}. Nothing was written."
+                       .format(board, want))
+    ctx.note("{} matches the release's SHA-256.".format(name) if verified else
+             "The release publishes no SHA-256 for {}; only the UF2 format and the chip "
+             "are checked.".format(name))
+    d = tempfile.mkdtemp(prefix="rpc-uf2-")
+    try:
+        path = os.path.join(d, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return _flash_uf2(ctx, a, path, data, again="latest")
+    finally:
+        shutil.rmtree(d, True)
 
 
 def cmd_flash(ctx, a):
+    if a.file == "latest" and not os.path.exists(a.file):
+        return _flash_latest(ctx, a)
     data = _read_local(a.file)
     # An ESP32 image (it starts with the ESP image magic, not a UF2 block): esptool.
     if _esp.image_info(data) is not None:
@@ -1016,6 +1215,12 @@ def cmd_flash(ctx, a):
         _esp.flash(_esp_port(a), a.file, offset=off, no_backup=a.no_backup)
         out("Done. The board restarts into what was written.")
         return 0
+    return _flash_uf2(ctx, a, a.file, data)
+
+
+def _flash_uf2(ctx, a, path, data, again=None):
+    """A .uf2 onto a Pico through its BOOTSEL drive (or picotool). `again` is what
+    to tell the person to run next time, when `path` is a temporary copy."""
     chip = _flash.uf2_chip(data)
     want = _flash.uf2_board(data)
     drive = a.drive
@@ -1023,7 +1228,7 @@ def cmd_flash(ctx, a):
     serial = None
     if not drive and not a.no_reset:
         try:
-            port = ctx.port()
+            port = transport.choose_port(getattr(a, "port", None), esp32=False)
         except RpcError:
             port = None
         if port is not None:
@@ -1035,11 +1240,11 @@ def cmd_flash(ctx, a):
                 have = _board_on(ctx)
                 if have and have != want:
                     err("{} is for a {}, but the board on {} is a {}. Nothing was written "
-                        "(--force writes it anyway).".format(os.path.basename(a.file), want, port, have))
+                        "(--force writes it anyway).".format(os.path.basename(path), want, port, have))
                     return 1
                 if not have:
                     ctx.note("Could not ask the board which it is; {} is for a {}.".format(
-                        os.path.basename(a.file), want))
+                        os.path.basename(path), want))
         if port is None:
             present = _flash.find_drives()
             if present:
@@ -1049,8 +1254,8 @@ def cmd_flash(ctx, a):
                 # picotool below, or the drive if one mounts in a moment.
                 ctx.note("A board is waiting in BOOTSEL.")
                 drive = _flash.wait_for_drive(min(a.wait, 3))
-                if not drive and sys.platform.startswith("linux") and _flash.picotool_load(a.file, serial=serial):
-                    out("Loaded {} with picotool.".format(a.file))
+                if not drive and sys.platform.startswith("linux") and _flash.picotool_load(path, serial=serial):
+                    out("Loaded {} with picotool.".format(path))
                     return _after_flash(ctx, a, serial)
             else:
                 err("No device found, and no BOOTSEL drive is mounted. Hold BOOTSEL while "
@@ -1063,25 +1268,25 @@ def cmd_flash(ctx, a):
         ctx.note("Waiting for the BOOTSEL drive...")
         drive = _flash.wait_for_drive(a.wait)
     if not drive:
-        if sys.platform.startswith("linux") and _flash.picotool_load(a.file, serial=serial):
-            out("Loaded {} with picotool.".format(a.file))
+        if sys.platform.startswith("linux") and _flash.picotool_load(path, serial=serial):
+            out("Loaded {} with picotool.".format(path))
             return _after_flash(ctx, a, serial)
         if _flash.bootsel_on_usb():
             err("The board is in BOOTSEL, but nothing mounted its drive. Mount the drive "
                 "labelled RP2350 or RPI-RP2 (or install picotool) and run "
-                "'rpc flash {} --no-reset'.".format(a.file))
+                "'rpc flash {} --no-reset'.".format(again or path))
         else:
             err("No BOOTSEL drive appeared. Hold BOOTSEL while plugging the board in, "
-                "then run 'rpc flash {} --no-reset'.".format(a.file))
+                "then run 'rpc flash {} --no-reset'.".format(again or path))
         return 1
     dchip = _flash.drive_chip(drive)
     if chip and dchip and chip != dchip and not a.force:
         err("{} is built for {}, but the board on {} is an {}. Nothing was written."
-            .format(a.file, chip, drive, dchip))
+            .format(path, chip, drive, dchip))
         return 1
-    _flash.copy_uf2(data, drive, os.path.basename(a.file))
+    _flash.copy_uf2(data, drive, os.path.basename(path))
     out("Wrote {} ({}) to {}. The board restarts on its own; the files on it are kept."
-        .format(os.path.basename(a.file), human(len(data)), drive))
+        .format(os.path.basename(path), human(len(data)), drive))
     return _after_flash(ctx, a, serial)
 
 
@@ -1396,8 +1601,14 @@ def build_parser():
     add("ps", _exec_simple("ps"), "list the device's tasks")
 
     p = add("flash", cmd_flash, "write firmware: a .uf2 through the BOOTSEL drive (files are "
-            "kept), or an ESP32 image through esptool (a backup of the board is taken first)")
-    p.add_argument("file", metavar="file.uf2|image.bin")
+            "kept), or an ESP32 image through esptool (a backup of the board is taken first); "
+            "'latest' downloads the board's image from the latest release and checks it first")
+    p.add_argument("file", metavar="file.uf2|image.bin|latest")
+    p.add_argument("--board", default=None,
+                   help="latest: which board's image (pico2_w, pico2, pico_w, pico, esp32s3); "
+                        "default: the one plugged in")
+    p.add_argument("--releases", default=None,
+                   help="latest: where latest.json and releases.json are (a URL or a folder)")
     p.add_argument("--offset", default=None, help="ESP32: where the image goes (a whole-flash image goes at 0 by itself)")
     p.add_argument("--no-backup", action="store_true", help="ESP32: write without backing the board up first")
     p.add_argument("--no-reset", action="store_true",
@@ -1412,7 +1623,13 @@ def build_parser():
 
     p = add("esp", cmd_esp, "ESP32 boards: info (chip, flash, PSRAM), backup of the whole flash, flash an image")
     p.add_argument("action", choices=("info", "backup", "flash"))
-    p.add_argument("file", nargs="?", default=None, help="backup: where to save it; flash: the image")
+    p.add_argument("file", nargs="?", default=None,
+                   help="backup: where to save it; flash: the image (none, or 'latest': the "
+                        "latest release's ESP32-S3 image, downloaded and checked)")
+    p.add_argument("--releases", default=None,
+                   help="flash latest: where latest.json and releases.json are (a URL or a folder)")
+    p.add_argument("--no-wait-port", action="store_true",
+                   help="flash latest: do not wait for the board's port to come back")
     p.add_argument("--offset", default=None, help="flash: where the image goes")
     p.add_argument("--no-backup", action="store_true", help="flash: do not back the board up first")
 

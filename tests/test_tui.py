@@ -666,6 +666,34 @@ class TestFirmware(TuiCase):
         self.assertEqual(self.app.conn, "connected")
 
 
+class TestFirmwareEsp32(TuiCase):
+    """An ESP32-S3 has no BOOTSEL drive: `f` says how it is written instead of
+    offering a .uf2, and nothing is reset."""
+    mock_args = {"board": "esp32s3"}
+
+    def setUp(self):
+        TuiCase.setUp(self)
+        rel = os.path.join(self.tmp, "rel")
+        with open(os.path.join(rel, "latest.json"), "w") as f:
+            json.dump({"format": 2, "packages": [
+                {"name": "esp32s3", "ver": "2.0.700", "size": 1300000, "sha256": "0" * 64,
+                 "arch": "xtensa", "url": os.path.join(rel, "rpcortex-v2-esp32s3.bin")}]}, f)
+        self.press("4", "r")
+        self.assertTrue(self.until(lambda: "v2.0.700" in self.render()))
+
+    def test_f_points_at_rpc_flash_latest(self):
+        self.assertIn("rpc flash latest", self.render())
+        self.press("f")
+        self.idle()
+        self.assertFalse(self.app.dialogs)
+        self.assertIn("rpc flash latest", self.app.msg[0])
+        self.assertEqual(self.flasher.touched, [])
+
+    def test_update_online_is_still_offered(self):
+        self.press("u")
+        self.assertIn("v2.0.700", self.dialog(Confirm).text)
+
+
 class TestFirmwareOldScheme(TuiCase):
     mock_args = {"os_version": "v2.05-beta", "build": "635"}
 

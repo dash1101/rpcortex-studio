@@ -1169,6 +1169,11 @@ class FirmwareScreen(Screen):
         if p.latest is None:
             app.say(p.note or "The release list has not been read.", "warn")
             return
+        if _fw.is_esp(p.latest.get("name")):
+            # No BOOTSEL drive on an ESP32: esptool writes its image, from a
+            # terminal, with the board's console free.
+            app.say(ESP_FLASH_HINT, "warn")
+            return
         url, sha = _fw.uf2_source(p.latest, self.history)
         ver = _fw.display_ver(p.latest)
         text = ("Download {} for {} and flash it through BOOTSEL? The board restarts into its "
@@ -1226,7 +1231,8 @@ class FirmwareScreen(Screen):
         lines += [("", None),
                   ("u  sudo update online: the device fetches and checks the image itself; "
                    "it needs Wi-Fi.", "muted"),
-                  ("f  the .uf2 is downloaded here and copied onto the BOOTSEL drive; the "
+                  (("f  " + ESP_FLASH_HINT) if p.latest and _fw.is_esp(p.latest.get("name")) else
+                   "f  the .uf2 is downloaded here and copied onto the BOOTSEL drive; the "
                    "device needs no network.", "muted")]
         out = []
         for t, role in lines:
@@ -1237,6 +1243,12 @@ class FirmwareScreen(Screen):
 
 
 # --- 5 logs and tasks -------------------------------------------------------------
+
+# What `f` says on an ESP32, which has no BOOTSEL drive to copy a .uf2 onto.
+ESP_FLASH_HINT = ("An ESP32 is written with esptool, not through BOOTSEL: quit this, then run "
+                  "'rpc flash latest' (the release's .factory.bin, checked, the board backed "
+                  "up first). Its files are kept.")
+
 
 class LogsScreen(Screen):
     name, title, number = "logs", "logs + tasks", 5

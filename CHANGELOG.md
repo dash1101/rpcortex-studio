@@ -6,6 +6,22 @@
 
 
 
+## Unreleased
+
+### New
+
+- **`rpc flash latest`**: the board's image from the latest RPCortex release, checked against the release's SHA-256 before anything is written. For an ESP32-S3 that is the whole-flash `.factory.bin`, written at offset 0 with esptool after the board is backed up (its files are kept); for a Pico, the `.uf2` through BOOTSEL as before. The board is worked out from what is plugged in (an ESP32 by its USB port, nothing typed at it), or named with `--board`; `--releases` reads the release from another URL or a folder. `rpc esp flash` with no file does the same for an ESP32.
+- The standalone RPC Studio programs have esptool built in, so writing an ESP32 board needs nothing else installed.
+
+### Improved
+
+- An ESP32-S3 on its own USB port (Espressif's USB serial) is used by `rpc exec` and the rest without `--port` when it is the only board plugged in. A USB serial adapter, which could be anything, is still only used when named.
+- The Firmware page of `rpc tui` and the browser tool's Firmware tab know the ESP32-S3: no BOOTSEL drive is offered for it; they say to use `rpc flash latest`, and the browser tool saves the release's `.factory.bin`, checked, for esptool. Over-the-air updates are offered as for any board. A whole-flash image chosen as an update is refused with what to do instead.
+
+### Fixed
+
+- After writing, backing up or identifying an ESP32-S3, the board starts its firmware again. esptool's usual reset left one on its own USB port waiting in the boot ROM's download mode until it was reset by hand; it now ends with a watchdog reset on that chip.
+
 ## v1.8.0, 2026-12-07
 
 ### New

@@ -202,9 +202,19 @@ def list_candidates(include_network=False):
     return found
 
 
-def choose_port(port=None, ask=True, stream=None):
+def _only_esp32():
+    """The one ESP32 on its own USB port (Espressif's id, so certainly an ESP32 and
+    not some other USB serial device), or None. Nothing is opened to find it."""
+    from . import esp
+    sure = [dev for dev, kind, _what in esp.list_ports() if kind == "esp32"]
+    return sure[0] if len(sure) == 1 else None
+
+
+def choose_port(port=None, ask=True, stream=None, esp32=True):
     """The port to use: --port, then RPC_PORT, then the one RPCortex device
-    plugged in. With several, list them and ask (or fail when not interactive)."""
+    plugged in. With several, list them and ask (or fail when not interactive).
+    With no Pico at all, an ESP32 on its own USB port when it is the only one
+    (`esp32=False` leaves it out: a .uf2 is never meant for it)."""
     if port:
         return port
     env = os.environ.get("RPC_PORT", "").strip()
@@ -214,6 +224,10 @@ def choose_port(port=None, ask=True, stream=None):
     cands = list_candidates()
     rpc = [p for p in cands if p.rpcortex]
     pool = rpc or cands
+    if not pool and esp32:
+        only = _only_esp32()
+        if only:
+            return only
     if not pool:
         raise RpcError("No RPCortex device found. Plug one in, or name the port with "
                        "--port (or RPC_PORT).  'rpc ports' lists what is connected.")
