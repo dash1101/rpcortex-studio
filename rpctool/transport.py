@@ -37,6 +37,25 @@ def _pyserial():
     return serial
 
 
+def comports(tries=5):
+    """pyserial's list of serial ports, read again while a device is coming or going.
+
+    pyserial reads each port's USB details from sysfs one file at a time. A board
+    that drops off the bus in between (one being flashed, or restarting) leaves a
+    missing file, and the whole list fails with a TypeError. That happened to the
+    ESP32-S3's flash while a Pico beside it restarted."""
+    _pyserial()
+    import time
+    from serial.tools import list_ports
+    for i in range(tries):
+        try:
+            return list(list_ports.comports())
+        except (TypeError, ValueError, OSError):
+            if i == tries - 1:
+                raise
+            time.sleep(0.3)
+
+
 def _gone_errors():
     errs = [OSError]
     try:
@@ -186,10 +205,8 @@ class PortInfo(object):
 def list_candidates(include_network=False):
     """Serial ports that belong to a Raspberry Pi silicon board, RPCortex first.
     A board's network port is left out unless asked for: it is not a console."""
-    _pyserial()
-    from serial.tools import list_ports
     found = []
-    for p in list_ports.comports():
+    for p in comports():
         if p.vid != RPI_VID:
             continue
         info = PortInfo(p.device, p.description, p.vid, p.pid, p.manufacturer, p.product,

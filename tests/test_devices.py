@@ -682,5 +682,36 @@ class TestPortUsers(unittest.TestCase):
         self.assertIn("pid {}".format(p.pid), boards.port_users(path))
 
 
+
+class PortListWhileABoardRestarts(unittest.TestCase):
+    """pyserial's list fails outright if a board leaves the bus while it is read
+    (seen as a TypeError over idVendor while a Pico beside the board being
+    flashed restarted). It is read again rather than failing the flash."""
+
+    def test_a_list_that_fails_while_a_board_goes_is_read_again(self):
+        from serial.tools import list_ports
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise TypeError("int() can't convert non-string with explicit base")
+            return ["port"]
+
+        with mock.patch.object(list_ports, "comports", flaky), \
+                mock.patch("time.sleep", lambda s: None):
+            self.assertEqual(transport.comports(), ["port"])
+        self.assertEqual(len(calls), 3)
+
+    def test_one_that_keeps_failing_says_so(self):
+        from serial.tools import list_ports
+
+        def broken():
+            raise TypeError("gone")
+
+        with mock.patch.object(list_ports, "comports", broken), \
+                mock.patch("time.sleep", lambda s: None):
+            self.assertRaises(TypeError, transport.comports)
+
 if __name__ == "__main__":
     unittest.main()

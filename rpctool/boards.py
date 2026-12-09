@@ -231,9 +231,7 @@ def port_users(path):
 def list_comports():
     """pyserial's list of serial ports; [] without pyserial."""
     try:
-        transport._pyserial()
-        from serial.tools import list_ports
-        return list(list_ports.comports())
+        return transport.comports()
     except Exception:
         return []
 

@@ -51,12 +51,13 @@ def classify(vid, pid):
 
 def list_ports():
     """[(device, kind, description)] for every serial port that is or may be an ESP32."""
+    from . import transport
     try:
-        from serial.tools import list_ports as lp
-    except ImportError:
+        ports = transport.comports()
+    except RpcError:              # no pyserial
         return []
     out = []
-    for p in lp.comports():
+    for p in ports:
         kind = classify(p.vid, p.pid)
         if kind:
             what = "ESP32 (Espressif USB)" if kind == "esp32" else \
