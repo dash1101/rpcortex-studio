@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import app.novalabs.rpcstudio.link.BoardSettings
+import app.novalabs.rpcstudio.link.SshAuth
+import app.novalabs.rpcstudio.link.SshShell
+import app.novalabs.rpcstudio.term.TerminalSession
 import app.novalabs.rpcstudio.link.Device
 import app.novalabs.rpcstudio.link.DeviceGone
 import app.novalabs.rpcstudio.link.Entry
@@ -82,6 +85,13 @@ class Session(app: Application) : AndroidViewModel(app) {
     var viaWifi by mutableStateOf<Paired?>(null); private set
     private val ticker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "keepalive") }
 
+    // Terminal: a shell on the board. Over Wi-Fi it is a second SSH connection beside the link; over
+    // USB it is the board's console itself, so link mode is left for as long as it is open.
+    var terminal by mutableStateOf<TerminalSession?>(null); private set
+    var terminalTick by mutableStateOf(0); private set
+    var terminalEnded by mutableStateOf<String?>(null); private set
+    private var termOnConsole = false
+
     fun say(text: String, kind: Kind = Kind.INFO) { message = text to kind }
     fun chooseTheme(name: String) { theme = name; prefs.edit().putString("theme", name).apply() }
     fun chooseKeepScreenOn(on: Boolean) { keepScreenOn = on; prefs.edit().putBoolean("keep_screen_on", on).apply() }
@@ -130,6 +140,8 @@ class Session(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        terminal?.let { t -> if (termOnConsole) t.detach() else t.close() }
+        terminal = null; termOnConsole = false
         worker.execute {
             try { dev?.close() } catch (_: Exception) { }
             dev = null
@@ -160,6 +172,7 @@ class Session(app: Application) : AndroidViewModel(app) {
     /** Run [fn] against the device on the worker, with [label] shown while it runs. */
     private fun job(label: String, fn: (Device) -> Unit) {
         val d = dev ?: run { say("Not connected.", Kind.WARN); return }
+        if (termOnConsole) { say("The terminal has the board's console. Close it to use this.", Kind.WARN); return }
         post { busy = label; progress = null }
         worker.execute {
             try {
@@ -193,6 +206,67 @@ class Session(app: Application) : AndroidViewModel(app) {
     fun refreshStatus() = job("reading the status") { d ->
         val s = Parse.status(d.exec(Parse.STATUS_LINE).text)
         post { status = s }
+    }
+
+    // --- terminal ---------------------------------------------------------------------------
+
+    /**
+     * Open a terminal of [cols] x [rows] cells (measured from the view). DEVICE-UNCONFIRMED on a
+     * phone and on a board: the emulator, the key encoding and the SSH shell are tested on the JVM;
+     * the board's own sshd shell and its console after BYE have not been run from a phone.
+     */
+    fun openTerminal(cols: Int, rows: Int) {
+        val d = dev ?: return
+        if (terminal != null || conn != Conn.ON || busy != null) return
+        val wifi = viaWifi
+        post { busy = "opening the terminal" }
+        worker.execute {
+            try {
+                val t: TerminalSession
+                if (wifi != null) {
+                    val sh = SshShell(wifi.host, wifi.port, wifi.user, SshAuth.Key(phoneKey()), wifi.fingerprint, cols, rows)
+                    t = TerminalSession(sh, cols, rows, remoteResize = { c, r -> sh.resize(c, r) })
+                } else {
+                    t = TerminalSession(d.leaveLink(), cols, rows)
+                    termOnConsole = true
+                    t.send("\r".toByteArray())          // the prompt, which the console does not repeat by itself
+                }
+                t.onChange = { post { terminalTick++ } }
+                t.onEnd = { why -> post { terminalEnded = why } }
+                post { terminal = t; terminalEnded = null }
+            } catch (e: DeviceGone) {
+                termOnConsole = false
+                lost("The board went away (unplugged, or restarting).")
+            } catch (e: Exception) {
+                termOnConsole = false
+                post { say(e.message ?: e.toString(), Kind.ERR) }
+            } finally {
+                post { busy = null }
+            }
+        }
+    }
+
+    /** Close the terminal. Over USB this puts the console back into link mode (Ctrl+C first, which a
+     *  program still running there ends); if that fails the board is back at its own prompt. */
+    fun closeTerminal() {
+        val t = terminal ?: return
+        terminal = null; terminalEnded = null
+        if (!termOnConsole) { worker.execute { t.close() }; return }
+        post { busy = "going back to link mode" }
+        worker.execute {
+            try {
+                t.detach()
+                dev?.connect()
+                termOnConsole = false
+                post { say("The terminal is closed.") }
+                refreshAll()
+            } catch (e: Exception) {
+                termOnConsole = false
+                lost("The board did not go back to link mode (${e.message ?: "no answer"}). Plug it in again to reconnect.")
+            } finally {
+                post { busy = null }
+            }
+        }
     }
 
     // --- run ------------------------------------------------------------------------------
@@ -545,6 +619,7 @@ class Session(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        try { terminal?.close() } catch (_: Exception) { }
         try { dev?.close() } catch (_: Exception) { }
         worker.shutdownNow(); net.shutdownNow(); ticker.shutdownNow()
     }

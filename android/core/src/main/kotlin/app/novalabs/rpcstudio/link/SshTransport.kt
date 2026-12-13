@@ -211,3 +211,78 @@ object Pairing {
         if (kept.size != have.lines().count { it.isNotBlank() }) d.put((kept.joinToString("\n") + if (kept.isEmpty()) "" else "\n").toByteArray(), file)
     }
 }
+
+/**
+ * A login shell on a board over SSH, with a pty: what a terminal needs. A second connection beside
+ * the link session (the board serves two at a time), signed in and pinned to the host key the same
+ * way. The pty is [cols] x [rows] of TERM=xterm-256color, and [resize] sends a window change (the
+ * board's full-screen apps read it instead of probing). DEVICE-UNCONFIRMED against a board's own
+ * sshd; tested against OpenSSH's.
+ */
+class SshShell(
+    host: String, port: Int, user: String, auth: SshAuth, fingerprint: String,
+    cols: Int = 80, rows: Int = 24, connectTimeoutMs: Int = 8000,
+) : Transport {
+    override val name = "$user@$host"
+    private val session: JSession
+    private val chan: com.jcraft.jsch.ChannelShell
+    private val inp: InputStream
+    private val out: OutputStream
+
+    init {
+        val jsch = JSch()
+        val pin = PinnedHost(fingerprint)
+        jsch.hostKeyRepository = pin
+        if (auth is SshAuth.Key) jsch.addIdentity("rpcortex-studio", auth.key.private, null, null)
+        session = jsch.getSession(user, host, port)
+        session.setConfig("StrictHostKeyChecking", "yes")
+        session.setConfig("PreferredAuthentications", if (auth is SshAuth.Password) "password" else "publickey")
+        if (auth is SshAuth.Password) session.setPassword(auth.password)
+        session.setConfig("server_host_key", "ecdsa-sha2-nistp256")
+        try {
+            session.connect(connectTimeoutMs)
+        } catch (e: JSchException) {
+            throw sshFailure(host, port, e, pin, fingerprint, auth is SshAuth.Password)
+        }
+        chan = session.openChannel("shell") as com.jcraft.jsch.ChannelShell
+        chan.setPtyType("xterm-256color", cols, rows, 0, 0)
+        inp = chan.inputStream
+        out = chan.outputStream
+        try {
+            chan.connect(connectTimeoutMs)
+        } catch (e: JSchException) {
+            session.disconnect()
+            throw RpcError("The board would not start a shell: ${e.message} (it serves two sessions at a time).")
+        }
+    }
+
+    fun resize(cols: Int, rows: Int) {
+        try { chan.setPtySize(cols, rows, 0, 0) } catch (_: Exception) { }
+    }
+
+    override fun read(timeoutMs: Long): ByteArray {
+        val end = System.nanoTime() + timeoutMs * 1_000_000
+        while (true) {
+            val n = inp.available()
+            if (n > 0) {
+                val b = ByteArray(n)
+                val got = inp.read(b, 0, n)
+                if (got < 0) throw DeviceGone()
+                return b.copyOf(got)
+            }
+            if (chan.isClosed || !session.isConnected) throw DeviceGone()
+            if (System.nanoTime() >= end) return ByteArray(0)
+            Thread.sleep(2)
+        }
+    }
+
+    override fun write(data: ByteArray) {
+        if (chan.isClosed || !session.isConnected) throw DeviceGone()
+        try { out.write(data); out.flush() } catch (e: java.io.IOException) { throw DeviceGone() }
+    }
+
+    override fun close() {
+        try { chan.disconnect() } catch (_: Exception) { }
+        try { session.disconnect() } catch (_: Exception) { }
+    }
+}

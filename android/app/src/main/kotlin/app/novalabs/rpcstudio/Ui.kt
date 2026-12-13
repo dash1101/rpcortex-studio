@@ -106,7 +106,7 @@ import app.novalabs.rpcstudio.link.Parse
 
 // --- the app ----------------------------------------------------------------------------------
 
-private enum class Tab(val label: String) { DEVICE("device"), FILES("files"), PACKAGES("pkgs"), BOARD("system"), FIRMWARE("firmware"), RUN("run") }
+private enum class Tab(val label: String) { DEVICE("device"), FILES("files"), PACKAGES("pkgs"), BOARD("system"), TERMINAL("terminal"), FIRMWARE("firmware"), RUN("run") }
 
 @Composable
 fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
@@ -139,6 +139,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
                             Tab.FILES -> FilesScreen(s)
                             Tab.PACKAGES -> PackagesScreen(s)
                             Tab.BOARD -> BoardScreen(s)
+                            Tab.TERMINAL -> TerminalScreen(s)
                             Tab.FIRMWARE -> FirmwareScreen(s)
                             Tab.RUN -> RunScreen(s)
                         }

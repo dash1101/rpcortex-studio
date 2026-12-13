@@ -139,6 +139,24 @@ class Device(
         throw RpcError("The board answered over SSH but never started link mode.")
     }
 
+    /**
+     * Leave link mode and hand back the console as a plain byte stream, for a terminal. The device is
+     * at its prompt (or its login) afterwards; [connect] gets back into link mode when the terminal
+     * is done. Over USB this is the only way to a terminal: link mode and a person typing share one
+     * console. A device that does not answer BYE gets a Ctrl+C, which leaves link mode too.
+     */
+    fun leaveLink(): Transport {
+        val lc = link
+        if (lc != null && !gone) {
+            lc.busy?.let { kind -> lc.busy = null; lc.abort(kind) }
+            try { lc.bridgeOff() } catch (_: RpcError) { }
+            if (!lc.bye()) t.write(byteArrayOf(0x03))
+        }
+        link = null
+        t.discardInput()
+        return t
+    }
+
     private fun linked(): Device {
         val b = bridge
         if (b != null) {
