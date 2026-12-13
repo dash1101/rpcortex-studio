@@ -7,6 +7,7 @@ import { adoptRemoteLink,
 import { linkArch, packagesPane } from "./pkgs.js";
 import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
 import { tauriPresent, tauriSerial, fixSerialAccess } from "./tauriserial.js";
+import { mark, watchPaint } from "./startup.js";
 import { PERMISSION, FIX_ACCESS, openFailureText } from "./porterror.js";
 import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
@@ -25,6 +26,11 @@ const LINK_PANES = new Set(["files", "run", "packages", "device"]);
 // shown beside what it was about rather than in a toast.
 const ERROR_PANES = new Set(["home", "files", "run", "packages", "firmware", "device"]);
 const SYSTEM_DIRS = new Set(["/os", "/os/pkg", "/etc", "/home", "/tmp", "/usb"]);
+mark("page script running");
+watchPaint();
+document.addEventListener("DOMContentLoaded", () => mark("DOMContentLoaded"));
+window.addEventListener("load", () => mark("load"));
+
 const DEMO = new URLSearchParams(location.search).has("demo");
 
 const S = {
@@ -1366,6 +1372,7 @@ async function start() {
   S.store = settingsStore({ core: tauriPresent() ? window.__TAURI__.core : null });
   try { S.kept = await S.store.load(); } catch (e) { S.kept = await settingsStore({ core: null }).load(); S.store = settingsStore({ core: null }); }
   S.launchTheme = S.kept.launchTheme;
+  mark("settings read");
   applyLook();
   S.watch = watchSettings(S.store, S.kept, settingsChanged);
   $("#btn-theme").addEventListener("click", () => nextTheme());
@@ -1475,9 +1482,12 @@ async function start() {
   const term = await createTerminal($("#term"), (bytes) => { if (S.line && S.mode !== "link" && S.mode !== "switching") (S.tb ? S.tb.key(bytes) : S.line.write(bytes)).catch(fail); });
   if (term.kind === "plain") $("#term-note").textContent = `A plain terminal is in use: xterm.js could not be loaded (${term.reason}).`;
   S.term = term;
+  mark("terminal ready");
   if (pending.length) { for (const b of pending) term.write(b); pending.length = 0; }
   await showPane(S.pane);          // Home, drawn with or without a board
+  mark("home drawn");
   await reconnectAtStart();
+  mark("start finished");
 }
 
 start().catch(fail);

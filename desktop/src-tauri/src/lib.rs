@@ -15,6 +15,7 @@ pub mod config;
 pub mod scan;
 pub mod serial;
 pub mod ssh;
+pub mod timing;
 
 use tauri::ipc::{InvokeBody, Request};
 use tauri::Manager;
@@ -88,11 +89,13 @@ async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option
 pub fn page_loaded(webview: &tauri::Webview<tauri::Wry>, p: &tauri::webview::PageLoadPayload<'_>) {
     match p.event() {
         tauri::webview::PageLoadEvent::Started => {
+            timing::mark("page load started");
             webview.state::<serial::Ports>().close_all();
             let app = webview.app_handle().clone();
             tauri::async_runtime::spawn(async move { app.state::<ssh::Wifi>().close_all().await });
         }
         tauri::webview::PageLoadEvent::Finished => {
+            timing::mark("page load finished");
             if let Ok(icon) = tauri::image::Image::from_bytes(WINDOW_ICON) {
                 let _ = webview.window().set_icon(icon);
             }
@@ -146,6 +149,7 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
             ssh::ssh_close,
             save_file,
             access::fix_serial_access,
+            timing::startup_mark,
         ])
 }
 
@@ -163,12 +167,15 @@ fn launched_again(app: &tauri::AppHandle, argv: Vec<String>, _cwd: String) {
 }
 
 pub fn run() {
+    timing::begin();
+    timing::mark("main");
     assemble(
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(launched_again)),
         ssh::Wifi::default(),
         config::Settings::default(),
     )
         .setup(|app| {
+            timing::mark("setup: window created");
             if let (Some(w), Ok(icon)) = (app.get_webview_window("main"), tauri::image::Image::from_bytes(WINDOW_ICON)) {
                 let _ = w.set_icon(icon);
             }

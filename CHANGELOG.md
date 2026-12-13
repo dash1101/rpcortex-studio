@@ -12,6 +12,8 @@
 
 ### Improved
 
+- The desktop app lists serial ports off the window's own thread. It asked every second and a half, and a slow listing (many ports, or Windows) held up drawing each time.
+- `RPC_STUDIO_TIMING=1` makes the desktop app print, on its standard error, where its start-up time goes.
 - An ESP32-S3 on its own USB port (Espressif's USB serial) is used by `rpc exec` and the rest without `--port` when it is the only board plugged in. A USB serial adapter, which could be anything, is still only used when named.
 - The Firmware page of `rpc tui` and the browser tool's Firmware tab know the ESP32-S3: no BOOTSEL drive is offered for it; they say to use `rpc flash latest`, and the browser tool saves the release's `.factory.bin`, checked, for esptool. Over-the-air updates are offered as for any board. A whole-flash image chosen as an update is refused with what to do instead.
 

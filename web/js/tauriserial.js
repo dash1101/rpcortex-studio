@@ -8,6 +8,7 @@
 // this to open anything else on the computer.
 
 import { openFailureName } from "./porterror.js";
+import { mark } from "./startup.js";
 
 export function tauriPresent() {
   return typeof window !== "undefined" && !!(window.__TAURI__ && window.__TAURI__.core);
@@ -142,9 +143,11 @@ function choose(ports) {
 
 export function tauriSerial() {
   const listeners = {};
+  let firstScan = false;
   const known = new Map();      // path -> TauriPort, so getPorts() hands back the same objects
   const serial = {
     async _list() {
+      if (!firstScan) { firstScan = true; mark("first port scan started"); }
       const infos = await core().invoke("serial_list");
       return infos.map((info) => {
         let p = known.get(info.path);
@@ -177,6 +180,6 @@ export function tauriSerial() {
     for (const p of ports) if (!seen.has(p.path)) serial.fire("connect", p);
     seen = now;
   }, 1500);
-  serial._list().then((ps) => { seen = new Set(ps.map((p) => p.path)); }).catch(() => {});
+  serial._list().then((ps) => { mark("first port scan done"); seen = new Set(ps.map((p) => p.path)); }).catch(() => {});
   return serial;
 }

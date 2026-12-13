@@ -21,6 +21,7 @@ fn main() {
             "ssh_close",
             "save_file",
             "fix_serial_access",
+            "startup_mark",
         ]),
     ))
     .expect("tauri build step");

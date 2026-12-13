@@ -113,6 +113,12 @@ In a browser the settings stay in that browser. On Linux the window takes the ap
 id, `app.novalabs.rpcstudio`, as its Wayland app id and X11 class, which is what
 the desktop matches to the apps-menu entry and its icon.
 
+If it is slow to open, `RPC_STUDIO_TIMING=1 rpc-studio` prints where the time goes on its
+standard error: when the program began, the window was made, the page loaded, the first
+paint happened, the first port scan started and the Home screen was drawn, in milliseconds.
+On a development machine that is about half a second in all, most of it the web view
+starting; a much larger number in one of those places says where to look.
+
 Building it needs Rust, Node (for the Tauri CLI) and, on Linux, the WebKitGTK 4.1
 development package:
 

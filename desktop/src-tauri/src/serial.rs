@@ -158,9 +158,13 @@ fn open_error(e: serialport::Error) -> String {
     e.to_string()
 }
 
-#[tauri::command]
+/// `async`: a command that is a plain fn runs on the main thread, the one that draws
+/// the window, and the page asks for this list every second and a half. Listing ports
+/// reads sysfs on Linux and walks the device registry on Windows, which can take far
+/// longer than the two milliseconds it takes with a dozen ports on Linux.
+#[tauri::command(async)]
 pub fn serial_list() -> Vec<PortInfo> {
-    list()
+    crate::timing::timed("serial_list", list)
 }
 
 #[tauri::command]

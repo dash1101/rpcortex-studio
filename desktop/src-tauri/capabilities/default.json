@@ -21,6 +21,7 @@
     "allow-ssh-write",
     "allow-ssh-close",
     "allow-save-file",
-    "allow-fix-serial-access"
+    "allow-fix-serial-access",
+    "allow-startup-mark"
   ]
 }

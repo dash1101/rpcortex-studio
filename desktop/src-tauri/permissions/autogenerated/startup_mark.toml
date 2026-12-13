@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-startup-mark"
+description = "Enables the startup_mark command without any pre-configured scope."
+commands.allow = ["startup_mark"]
+
+[[permission]]
+identifier = "deny-startup-mark"
+description = "Denies the startup_mark command without any pre-configured scope."
+commands.deny = ["startup_mark"]
