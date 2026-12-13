@@ -207,6 +207,7 @@ js/link.js         the protocol client; no DOM, also runs in Node and Deno
 js/version.js      the device's version comparison, and where a device stands against a release
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
 js/files.js        the Files tab's logic: typed paths, what a double-click opens, the menu, and every write that asks before it replaces; no DOM
+js/themes.js       custom themes: the fourteen colour roles, copying a theme, which one is drawn; no DOM
 js/pkgs.js         the Packages tab: installed against the index, upgrades, then the pane
 js/repo.js         the package index: architecture rules and verification
 js/pkgcompat.js    what a package needs of the firmware (minos, needs, abi), as the board's pkg checks it
@@ -244,6 +245,7 @@ No dependencies and no browser. `os/host/run_all.sh` runs every file here.
   `/os/update.bin`, making room, `from-file` at the prompt, an image the device
   refuses); and why EXEC cannot be used for either question.
 - `files.test.js`: typed paths, names, text against binary, the right-click menu for each kind of entry, opening a path, saving over a file that changed, and an upload, a new file, a new folder and a rename each refusing to replace what is there without asking.
+- `themes.test.js`: the colour roles, what a custom theme may be (the same cases as the app's `config.rs` tests), copying a theme, and which one is drawn when another program has chosen a built-in since.
 - `pkgs.test.js`: reading what is installed, the plan against the index, Update
   all with a wrong password and a lapsed grace, a bad download among good ones, an
   RP2040 never being sent an `armv8m` package, and removing.

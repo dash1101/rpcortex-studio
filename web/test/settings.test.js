@@ -14,7 +14,7 @@ function memory(init = {}) {
 
 test("each value is checked, with its default", () => {
   eq(normalize(null), DEFAULTS);
-  eq(normalize({ theme: "amber", account: "dash", reconnect: false, motion: false }), { theme: "amber", account: "dash", reconnect: false, motion: false });
+  eq(normalize({ theme: "amber", account: "dash", reconnect: false, motion: false }), { ...DEFAULTS, theme: "amber", account: "dash", reconnect: false, motion: false });
   eq(normalize({ theme: "auto", account: "a b", reconnect: "yes", motion: 0 }), DEFAULTS, "nothing odd gets through");
   ok(validAccount("") && validAccount("root") && validAccount("guest"));
   ok(!validAccount("a/b") && !validAccount("..") && !validAccount("x".repeat(25)) && !validAccount("a b") && !validAccount(3));
@@ -39,7 +39,7 @@ test("in a browser: its own storage, and the old theme switch carried over", asy
   eq(s.kind, "browser");
   eq((await s.load()).settings.theme, "paper", "the old light became paper");
   const r = await s.save({ account: "dash", motion: false });
-  eq(r.settings, { theme: "paper", account: "dash", reconnect: true, motion: false });
+  eq(r.settings, { ...DEFAULTS, theme: "paper", account: "dash", reconnect: true, motion: false });
   eq(JSON.parse(st.getItem("rpc-studio-settings")).account, "dash");
   await rejects(s.save({ account: "no/slash" }));
   eq((await settingsStore({ storage: memory({ "rpc-studio-settings": "{broken" }) }).load()).settings, DEFAULTS);

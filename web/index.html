@@ -310,7 +310,15 @@
     <!-- Settings (js/settings.js; drawn by app.js) -->
     <section class="pane" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <section class="box"><h1 class="lg">theme</h1>
-        <div class="themes" id="set-themes" role="radiogroup" aria-label="Theme"></div>
+        <div class="theme-pick">
+          <label class="sr" for="set-theme">Theme</label>
+          <select id="set-theme" class="inp"></select>
+          <button type="button" id="th-dup">Duplicate and edit</button>
+          <button type="button" id="th-edit" hidden>Edit</button>
+          <button type="button" class="danger" id="th-del" hidden>Delete</button>
+        </div>
+        <div class="pv wide" id="set-pv" aria-hidden="true"></div>
+        <p class="hint" id="th-note"></p>
       </section>
       <div class="grid g2">
         <section class="box"><h2 class="lg">connecting</h2>
@@ -414,6 +422,22 @@
     <div class="row end">
       <button value="guest" formnovalidate id="login-guest">Continue as guest</button>
       <button value="ok" class="primary" id="login-ok">Log in</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="theme-edit" aria-labelledby="te-title">
+  <form id="te-form">
+    <h2 id="te-title" class="lg">edit a theme</h2>
+    <p class="hint">A copy to change: the colours are the same fourteen roles every theme has. The page shows each change as it is made, and keeps it only on Save.</p>
+    <p class="login-error" id="te-error" role="alert" hidden></p>
+    <div class="fields"><label>Name <input id="te-name" class="inp" maxlength="32" spellcheck="false" autocomplete="off"></label></div>
+    <div class="pv wide" id="te-pv" aria-hidden="true"></div>
+    <div class="roles" id="te-roles"></div>
+    <p class="hint" id="te-contrast" aria-live="polite"></p>
+    <div class="row end">
+      <button type="button" id="te-cancel">Cancel</button>
+      <button type="submit" class="primary" id="te-save">Save</button>
     </div>
   </form>
 </dialog>

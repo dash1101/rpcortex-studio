@@ -10,10 +10,12 @@
 //
 // No password is ever kept: `account` is a name.
 
-export const THEMES = ["tui", "phosphor", "amber", "ember", "frost", "lilac", "mono", "ocean", "paper"];
+import { BUILTIN, customFrom, checkCustomThemes } from "./themes.js";
+
+export const THEMES = BUILTIN;
 export const THEME_NAMES = { tui: "dusk", phosphor: "phosphor", amber: "amber", ember: "ember", frost: "frost",
   lilac: "lilac", mono: "mono", ocean: "ocean", paper: "paper" };
-export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true });
+export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true, custom_theme: null, custom_themes: Object.freeze({}) });
 
 const LOCAL_KEY = "rpc-studio-settings";
 const OLD_THEME_KEY = "rpc-web-theme";       // the theme switch before Settings
@@ -24,14 +26,18 @@ export function validAccount(a) {
   return typeof a === "string" && (a === "" || (a.length <= 24 && a !== "." && a !== ".." && /^[\x21-\x7e]+$/.test(a) && !/[/\\]/.test(a)));
 }
 
-/** The four values out of whatever was stored, each one checked, with defaults. */
+/** The values out of whatever was stored, each one checked, with defaults. */
 export function normalize(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
+  const custom = customFrom(r.custom_themes);
   return {
     theme: THEMES.includes(r.theme) ? r.theme : null,
     account: validAccount(r.account) ? r.account : "",
     reconnect: typeof r.reconnect === "boolean" ? r.reconnect : true,
     motion: typeof r.motion === "boolean" ? r.motion : true,
+    // A custom theme chosen has to be there; custom themes are described in themes.js.
+    custom_theme: typeof r.custom_theme === "string" && Object.prototype.hasOwnProperty.call(custom, r.custom_theme) ? r.custom_theme : null,
+    custom_themes: custom,
   };
 }
 
@@ -40,7 +46,10 @@ export function checkPatch(patch) {
   for (const [k, v] of Object.entries(patch)) {
     const ok = k === "theme" ? (v === null || THEMES.includes(v))
       : k === "account" ? validAccount(v)
-      : (k === "reconnect" || k === "motion") ? typeof v === "boolean" : false;
+      : (k === "reconnect" || k === "motion") ? typeof v === "boolean"
+      : k === "custom_theme" ? (v === null || typeof v === "string")
+      : k === "custom_themes" ? !!safe(() => checkCustomThemes(v), false)
+      : false;
     if (!ok) throw new Error(`${k}: that is not a value it can have`);
   }
   return patch;

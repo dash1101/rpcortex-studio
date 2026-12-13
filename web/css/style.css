@@ -284,6 +284,17 @@ td.empty { color: var(--muted); }
 .drop.over { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .drop-hint { color: var(--muted); font-size: 12px; padding: 6px 10px; margin: 0; border-top: 1px dashed var(--line); max-width: none; }
 
+/* themes: one dropdown, a preview, and the editor for a copy */
+.theme-pick { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 10px; }
+.theme-pick select { min-width: 14rem; }
+.pv.wide { position: relative; height: 48px; max-width: 22rem; border: 1px solid var(--line); overflow: hidden; }
+.pv.wide i { position: absolute; display: block; }
+.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 6px 14px; margin: 10px 0 4px; }
+.roles label { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 7.5rem; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.roles input[type="color"] { width: 2.4rem; height: 1.7rem; padding: 0; border: 1px solid var(--line-hi); background: none; cursor: pointer; }
+.roles input.bad { border-color: var(--down); }
+#theme-edit { width: min(46rem, 94vw); }
+
 /* files as a file manager: path bar, selectable rows, right-click menu, editor */
 .pathbar { display: flex; gap: 7px; margin-bottom: 8px; }
 .pathbar .inp { flex: 1 1 auto; min-width: 0; color: var(--p-path); }
@@ -444,18 +455,6 @@ td .sub { margin-top: 1px; }
 .np-status.busy::after { content: "▌"; color: var(--accent); margin-left: 4px; animation: bl 1s steps(1) infinite; }
 
 /* ---------------------------------------------------------------- Settings */
-.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-#main .themes > button { display: block; border: 1px solid var(--line); padding: 8px; cursor: pointer; background: none; text-align: left;
-  white-space: nowrap; color: var(--text); animation: rise .35s var(--ease) both; }
-#main .themes > button:hover { border-color: var(--line-hi); background: none; color: var(--text); }
-#main .themes > button:active { background: none; color: var(--text); border-color: var(--accent); }
-#main .themes > button[aria-checked="true"] { border-color: var(--accent); }
-.themes .pv { height: 50px; border: 1px solid; position: relative; margin-bottom: 6px; overflow: hidden; transition: transform .2s var(--ease); }
-#main .themes > button:hover .pv { transform: translateY(-2px); }
-.themes .pv i { position: absolute; display: block; }
-.themes > button:nth-child(2) { animation-delay: 30ms; } .themes > button:nth-child(3) { animation-delay: 60ms; }
-.themes > button:nth-child(4) { animation-delay: 90ms; } .themes > button:nth-child(5) { animation-delay: 120ms; }
-.themes > button:nth-child(n+6) { animation-delay: 150ms; }
 .fset .frow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 6px 0; border-bottom: 1px dashed var(--line); align-items: center; }
 .fset .frow:last-child { border-bottom: 0; }
 .fset .frow > label { color: var(--text); }

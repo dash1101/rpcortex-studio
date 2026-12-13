@@ -99,7 +99,7 @@ hashes). For Wi-Fi the app keeps its SSH key and the paired boards in its data
 folder (`ssh_key`, readable by the account only, and `wifi-boards.json`); the
 private key never goes to the page.
 
-Its settings (the theme, the account to log in as, reconnecting to the last board
+Its settings (the theme and custom themes, the account to log in as, reconnecting to the last board
 at start, and animations) are on the Settings tile, and live in the file the terminal
 program uses too, `rpc-tui/config.json` in the system's settings folder
 (`~/.config` on Linux, `~/Library/Application Support` on a Mac, `%APPDATA%` on
@@ -151,6 +151,18 @@ either differs.
 
 Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
 `python3 tools/theme_css.py` writes `web/css/themes.css`.
+
+The theme is chosen from one dropdown in Settings: following the system, the nine built-in
+themes, and any custom ones. **Duplicate and edit** copies the chosen theme, opens its fourteen
+colour roles (the ones every theme has, `bg` to `sel`) for editing with the page showing each
+change as it is made, and keeps the copy under a name of its own. A custom theme is stored in the
+same settings file as everything else (`rpc-tui/config.json`): `custom_themes` maps a name to
+`{"base": <a built-in theme>, "colors": {<role>: "#rrggbb"}}` and `custom_theme` names the chosen
+one, with `theme` then holding its `base`. A program that does not know custom themes, the
+terminal program for one, reads a built-in name there as it always has and draws that. Up to 16
+custom themes are kept, with names of up to 32 characters. The page and the app each check the
+same rules, and a test keeps the role names and the built-in names the same in `themes.py`, the
+page's `themes.js` and the app's `config.rs`.
 
 ## Without a cable
 

@@ -15,6 +15,7 @@ import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, 
   scanBoards, pairOverNetwork, shortFingerprint, probeAddress, parseAddress, followsScan } from "./wifi.js";
 import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard, pickPort } from "./settings.js";
 import { SYSTEM_DIRS, isSystem as isSystemPath, EDIT_MAX, resolvePath, checkName, menuFor, openAction, sortEntries, openPath, writeText, newFile, newFolder as makeFolder, renameEntry as moveEntry, uploadInto } from "./files.js";
+import { ROLES, validThemeName, validColour, contrast, duplicateTheme, activeCustom, cssVars, CUSTOM_MAX } from "./themes.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -624,15 +625,37 @@ function tabKeys(e) {
 // terminal program use too.
 function systemDark() { return !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches; }
 
+// The theme drawn: a custom one's colours go on the page as its own properties (set
+// through the style object, so a strict content policy does not matter), over the
+// built-in it was copied from, which is also what data-theme says.
+function drawTheme(builtin, custom) {
+  const root = document.documentElement;
+  root.dataset.theme = builtin;
+  for (const r of ROLES) root.style.removeProperty("--" + r);
+  root.style.removeProperty("color-scheme");
+  if (custom) for (const [k, v] of Object.entries(cssVars(custom.colors))) root.style.setProperty(k, v);
+}
+
+// What is chosen, as a dropdown value: "auto", a built-in's key, or "c:<name>".
+function themeChoice() {
+  const k = S.kept ? S.kept.settings : null;
+  if (S.launchTheme) return S.launchTheme;
+  const c = k && activeCustom(k, null);
+  if (c) return "c:" + c.name;
+  return (k && k.theme) || "auto";
+}
+
+const choiceLabel = (v) => (v === "auto" ? "auto" : v.startsWith("c:") ? v.slice(2) : THEME_NAMES[v]);
+
 function applyLook() {
   const saved = S.kept ? S.kept.settings.theme : null;
   const t = pickTheme({ saved, launch: S.launchTheme, systemDark: systemDark() });
-  document.documentElement.dataset.theme = t;
+  drawTheme(t, S.kept ? activeCustom(S.kept.settings, S.launchTheme) : null);
   document.documentElement.dataset.motion = S.kept && S.kept.settings.motion === false ? "off" : "on";
-  const chosen = S.launchTheme || saved;
+  const chosen = themeChoice();
   const b = $("#btn-theme");
-  b.textContent = "theme · " + (chosen ? THEME_NAMES[chosen] : "auto");
-  b.setAttribute("aria-label", chosen ? `Theme: ${THEME_NAMES[chosen]}. The next one.` : "Theme: follow the system. The next one.");
+  b.textContent = "theme · " + choiceLabel(chosen);
+  b.setAttribute("aria-label", chosen !== "auto" ? `Theme: ${choiceLabel(chosen)}. The next one.` : "Theme: follow the system. The next one.");
   if (S.term && S.term.retheme) S.term.retheme();
   if (S.pane === "settings") renderSettings();
 }
@@ -651,15 +674,20 @@ async function saveSettings(patch, what) {
   }
 }
 
-function chooseTheme(t) {
+// Choose by dropdown value. A custom theme is kept with the built-in it was copied from
+// as `theme`, so the terminal program and Orbit, which draw `theme`, draw that one.
+function chooseTheme(v) {
   S.launchTheme = null;        // a choice made here is the one from now on
-  return saveSettings({ theme: t }, "theme · " + (t ? THEME_NAMES[t] : "auto"));
+  const all = (S.kept && S.kept.settings.custom_themes) || {};
+  if (v.startsWith("c:") && all[v.slice(2)]) return saveSettings({ theme: all[v.slice(2)].base, custom_theme: v.slice(2) }, "theme · " + v.slice(2));
+  return saveSettings({ theme: v === "auto" ? null : v, custom_theme: null }, "theme · " + choiceLabel(v));
 }
 
+const choices = () => ["auto", ...THEMES, ...Object.keys((S.kept && S.kept.settings.custom_themes) || {}).map((n) => "c:" + n)];
+
 function nextTheme() {
-  const all = [null, ...THEMES];
-  const cur = S.launchTheme || (S.kept ? S.kept.settings.theme : null);
-  return chooseTheme(all[(all.indexOf(cur) + 1) % all.length]);
+  const all = choices();
+  return chooseTheme(all[(all.indexOf(themeChoice()) + 1) % all.length]);
 }
 
 // Settings changed elsewhere (Orbit, the terminal program): take them as they are.
@@ -672,34 +700,127 @@ function settingsChanged(next, prev) {
   say("settings changed in Orbit or the terminal program: applied", "ok");
 }
 
-const THEME_PREVIEW = (t) => {
+// A built-in theme's colours, read off the page's own style sheet.
+function builtinColours(t) {
   const probe = el("div", { "data-theme": t, style: "display:none" });
   document.body.append(probe);
   const cs = getComputedStyle(probe);
-  const v = (k) => cs.getPropertyValue("--" + k).trim();
-  const tk = { bg: v("bg"), line: v("line"), accent: v("accent"), ok: v("ok"), text: v("text") };
+  const c = {};
+  for (const r of ROLES) c[r] = cs.getPropertyValue("--" + r).trim();
   probe.remove();
-  return tk;
-};
+  return c;
+}
 
-function themeCard(t) {
-  const on = (S.launchTheme || (S.kept && S.kept.settings.theme) || null) === t;
-  const pv = el("div", { class: "pv" });
-  const paint = (tk, x0 = 0, w = 100) => {
-    const i = (style) => { const e = el("i"); e.setAttribute("style", style); pv.append(e); };
-    i(`left:${x0}%;top:0;width:${w}%;height:100%;background:${tk.bg}`);
-    i(`left:calc(${x0}% + 8px);top:9px;width:26px;height:26px;background:${tk.accent}`);
-    i(`left:calc(${x0}% + 28px);top:29px;width:9px;height:9px;background:${tk.ok};outline:2px solid ${tk.bg}`);
-    i(`left:calc(${x0}% + 44px);top:11px;width:calc(${w}% - 54px);height:5px;background:${tk.text};opacity:.85`);
-    i(`left:calc(${x0}% + 44px);top:23px;width:calc(${w * 0.6}% - 30px);height:5px;background:${tk.line}`);
-    i(`left:calc(${x0}% + 44px);top:35px;width:calc(${w * 0.35}% - 16px);height:5px;background:${tk.accent}`);
-    return tk;
+const coloursOf = (v) => (v.startsWith("c:") ? ((S.kept.settings.custom_themes || {})[v.slice(2)] || {}).colors : builtinColours(v));
+
+// A small picture of a theme: ground, accent, the good light, three lines of text.
+function paintPreview(pv, tk, x0 = 0, w = 100) {
+  const i = (style) => { const e = el("i"); e.setAttribute("style", style); pv.append(e); };
+  i(`left:${x0}%;top:0;width:${w}%;height:100%;background:${tk.bg}`);
+  i(`left:calc(${x0}% + 8px);top:9px;width:26px;height:26px;background:${tk.accent}`);
+  i(`left:calc(${x0}% + 28px);top:29px;width:9px;height:9px;background:${tk.ok};outline:2px solid ${tk.bg}`);
+  i(`left:calc(${x0}% + 44px);top:11px;width:calc(${w}% - 54px);height:5px;background:${tk.text};opacity:.85`);
+  i(`left:calc(${x0}% + 44px);top:23px;width:calc(${w * 0.6}% - 30px);height:5px;background:${tk.line}`);
+  i(`left:calc(${x0}% + 44px);top:35px;width:calc(${w * 0.35}% - 16px);height:5px;background:${tk.accent}`);
+}
+
+function showPreview(pv, v) {
+  pv.replaceChildren();
+  if (v === "auto") { paintPreview(pv, builtinColours("tui"), 0, 50); paintPreview(pv, builtinColours("paper"), 50, 50); pv.style.borderColor = "var(--line)"; return; }
+  const c = coloursOf(v);
+  if (c) { paintPreview(pv, c); pv.style.borderColor = c.line; }
+}
+
+// --- custom themes: Duplicate and edit -----------------------------------------------------
+
+const ROLE_NAMES = { bg: "Background", raise: "Raised surface", line: "Border", "line-hi": "Border, lit", text: "Text", muted: "Muted text", legend: "Box titles",
+  accent: "Accent", "accent-ink": "Text on accent", ok: "Good", warn: "Warning", down: "Error", off: "Off", sel: "Selected text" };
+
+// The editor: a copy of the theme chosen, its colours changed with the page showing each one as it
+// is made. `existing` is the custom theme being edited (its name), or null for a new copy. Resolves
+// when it is saved or cancelled.
+function editTheme(start, existing) {
+  const d = $("#theme-edit"), form = $("#te-form"), nameIn = $("#te-name"), err = $("#te-error"), box = $("#te-roles");
+  const colours = { ...start.theme.colors };
+  const base = start.theme.base;
+  nameIn.value = start.name;
+  err.hidden = true;
+  $("#te-title").textContent = existing ? "edit " + existing : "duplicate and edit";
+  box.replaceChildren();
+  const rows = {};
+  const refresh = () => {
+    const bad = ROLES.filter((r) => !validColour(colours[r]));
+    for (const r of ROLES) rows[r].text.classList.toggle("bad", !validColour(colours[r]));
+    if (bad.length) return;
+    drawTheme(base, { colors: colours });
+    const pv = $("#te-pv"); pv.replaceChildren(); paintPreview(pv, colours); pv.style.borderColor = colours.line;
+    const notes = [];
+    const t = contrast(colours.text, colours.bg), m = contrast(colours.muted, colours.bg), a = contrast(colours["accent-ink"], colours.accent);
+    if (t < 4.5) notes.push(`Text on the background is hard to read (contrast ${t.toFixed(1)}; 4.5 or more reads well).`);
+    if (m < 3) notes.push(`Muted text is faint on the background (contrast ${m.toFixed(1)}).`);
+    if (a < 3) notes.push(`Text on the accent is faint (contrast ${a.toFixed(1)}).`);
+    $("#te-contrast").textContent = notes.join(" ");
   };
-  if (t) { const tk = paint(THEME_PREVIEW(t)); pv.style.borderColor = tk.line; }
-  else { paint(THEME_PREVIEW("tui"), 0, 50); paint(THEME_PREVIEW("paper"), 50, 50); pv.style.borderColor = "var(--line)"; }
-  return el("button", { type: "button", role: "radio", "aria-checked": String(on), title: t ? `Theme: ${THEME_NAMES[t]}` : "Auto: follow the system, dusk when it is dark and paper when it is light",
-      onclick: () => chooseTheme(t).then(() => { const b = $(`#set-themes [data-t="${t || "auto"}"]`); if (b) b.focus(); }), "data-t": t || "auto" },
-    pv, (on ? "(•) " : "( ) ") + (t ? THEME_NAMES[t] : "auto"));
+  for (const r of ROLES) {
+    const picker = el("input", { type: "color", "aria-label": ROLE_NAMES[r] + " colour", value: colours[r] });
+    const text = el("input", { class: "inp", spellcheck: "false", maxlength: "7", "aria-label": ROLE_NAMES[r] + " as #rrggbb", value: colours[r] });
+    picker.addEventListener("input", () => { colours[r] = picker.value; text.value = picker.value; refresh(); });
+    text.addEventListener("input", () => {
+      colours[r] = text.value.trim();
+      if (validColour(colours[r])) picker.value = colours[r].toLowerCase();
+      refresh();
+    });
+    rows[r] = { picker, text };
+    box.append(el("label", {}, picker, el("span", {}, ROLE_NAMES[r]), text));
+  }
+  refresh();
+  return new Promise((resolve) => {
+    const end = (v) => { form.removeEventListener("submit", submit); $("#te-cancel").removeEventListener("click", cancel); d.removeEventListener("cancel", esc); d.close(); applyLook(); resolve(v); };
+    const cancel = () => end(null);
+    const esc = (e) => { e.preventDefault(); end(null); };
+    const submit = async (e) => {
+      e.preventDefault();
+      const name = nameIn.value.trim();
+      const taken = Object.keys((S.kept.settings.custom_themes) || {}).filter((n) => n !== existing);
+      const why = !validThemeName(name) ? "A name is up to 32 characters, and not one of the built-in themes' names or \"auto\"."
+        : taken.some((n) => n.toLowerCase() === name.toLowerCase()) ? `There is a theme called ${name} already.`
+        : !existing && taken.length >= CUSTOM_MAX ? `At most ${CUSTOM_MAX} themes are kept: delete one first.`
+        : ROLES.some((r) => !validColour(colours[r])) ? "Every colour is #rrggbb: six hexadecimal digits after the #."
+        : null;
+      if (why) { err.textContent = why; err.hidden = false; return; }
+      const all = { ...(S.kept.settings.custom_themes || {}) };
+      if (existing) delete all[existing];
+      all[name] = { base, colors: Object.fromEntries(ROLES.map((r) => [r, colours[r].toLowerCase()])) };
+      S.launchTheme = null;
+      await saveSettings({ custom_themes: all, custom_theme: name, theme: base }, `theme · ${name}`);
+      end(name);
+    };
+    form.addEventListener("submit", submit);
+    $("#te-cancel").addEventListener("click", cancel);
+    d.addEventListener("cancel", esc);
+    d.showModal();
+    nameIn.focus();
+    nameIn.select();
+  });
+}
+
+function duplicateChosen() {
+  const v = $("#set-theme").value;
+  const effective = v === "auto" ? (systemDark() ? "tui" : "paper") : v;
+  const all = S.kept.settings.custom_themes || {};
+  const shown = effective.startsWith("c:") ? effective.slice(2) : THEME_NAMES[effective];
+  const base = effective.startsWith("c:") ? all[effective.slice(2)].base : effective;
+  return editTheme(duplicateTheme(shown, base, coloursOf(effective), all), null);
+}
+
+async function deleteChosen() {
+  const name = $("#set-theme").value.slice(2);
+  const yes = await ask({ title: `Delete ${name}?`, body: "The theme is removed from the settings file. The built-in theme it was copied from stays.", ok: "Delete", danger: true });
+  if (!yes) return;
+  const all = { ...(S.kept.settings.custom_themes || {}) };
+  delete all[name];
+  const chosen = S.kept.settings.custom_theme === name;
+  await saveSettings({ custom_themes: all, ...(chosen ? { custom_theme: null } : {}) }, `deleted ${name}`);
 }
 
 function setSwitch(btn, on) {
@@ -709,14 +830,30 @@ function setSwitch(btn, on) {
   if (was !== on) { btn.classList.remove("ticked"); void btn.offsetWidth; btn.classList.add("ticked"); }
 }
 
+// The theme dropdown: following the system, the built-in themes, and the custom ones.
+function renderThemePicker() {
+  const sel = $("#set-theme");
+  const custom = Object.keys(S.kept.settings.custom_themes || {});
+  const opt = (v, label) => el("option", { value: v }, label);
+  sel.replaceChildren(
+    opt("auto", "Follow the system"),
+    el("optgroup", { label: "Built in" }, ...THEMES.map((t) => opt(t, THEME_NAMES[t]))),
+    ...(custom.length ? [el("optgroup", { label: "Custom" }, ...custom.map((n) => opt("c:" + n, n)))] : []));
+  sel.value = themeChoice();
+  const v = sel.value;
+  $("#th-edit").hidden = !v.startsWith("c:");
+  $("#th-del").hidden = !v.startsWith("c:");
+  showPreview($("#set-pv"), v);
+  $("#th-note").textContent = v === "auto" ? "Follows the system: dusk when it is dark, paper when it is light."
+    : v.startsWith("c:") ? `A custom theme, copied from ${THEME_NAMES[S.kept.settings.custom_themes[v.slice(2)].base]}. It is kept in the settings file; a program that does not know custom themes shows ${THEME_NAMES[S.kept.settings.custom_themes[v.slice(2)].base]} instead.`
+    : "";
+}
+
 // Settings: the theme, the account, reconnecting, animations, and where it all is.
 function renderSettings() {
   if (!S.kept) return;
   const k = S.kept.settings;
-  const themes = $("#set-themes");
-  const focused = document.activeElement && themes.contains(document.activeElement) ? document.activeElement.dataset.t : null;
-  themes.replaceChildren(themeCard(null), ...THEMES.map(themeCard));
-  if (focused) { const b = themes.querySelector(`[data-t="${focused}"]`); if (b) b.focus(); }
+  renderThemePicker();
   const acc = $("#set-account");
   if (document.activeElement !== acc) acc.value = k.account;
   setSwitch($("#set-reconnect"), k.reconnect);
@@ -1657,6 +1794,13 @@ async function start() {
   applyLook();
   S.watch = watchSettings(S.store, S.kept, settingsChanged);
   $("#btn-theme").addEventListener("click", () => nextTheme());
+  $("#set-theme").addEventListener("change", (e) => chooseTheme(e.target.value));
+  $("#th-dup").addEventListener("click", () => duplicateChosen().catch(fail));
+  $("#th-edit").addEventListener("click", () => {
+    const name = $("#set-theme").value.slice(2);
+    editTheme({ name, theme: S.kept.settings.custom_themes[name] }, name).catch(fail);
+  });
+  $("#th-del").addEventListener("click", () => deleteChosen().catch(fail));
   const mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
   if (mq && mq.addEventListener) mq.addEventListener("change", applyLook);
   const acc = $("#set-account");

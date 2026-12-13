@@ -11,6 +11,13 @@
 //!   without asking. A name only: no password is ever kept here.
 //! - `reconnect`: reconnect at start to the board used last (default on).
 //! - `motion`: animations (default on; the system's reduce-motion setting still wins).
+//! - `custom_themes` and `custom_theme`: themes made here with "Duplicate and edit".
+//!   `custom_themes` maps a name to `{"base": <a built-in theme>, "colors": {<the
+//!   fourteen roles>: "#rrggbb"}}`: the roles are exactly the ones the built-in themes
+//!   have (rpctool/tui/themes.py, web/css/themes.css), written with the CSS names. The
+//!   chosen one is `custom_theme`, and `theme` then holds its `base`, so a program that
+//!   does not know custom themes (the terminal program, Orbit) reads a built-in
+//!   name, as it always has, and draws that.
 //!
 //! The page reads them at start and again whenever the file changes, so a change
 //! made in Orbit reaches a running RPC Studio. `--theme <name>` on the command line
@@ -24,7 +31,12 @@ use serde_json::{json, Map, Value};
 /// Orbit's built-in themes, the ones every form of Studio draws.
 pub const THEMES: [&str; 9] = ["tui", "phosphor", "amber", "ember", "frost", "lilac", "mono", "ocean", "paper"];
 /// The settings this app reads and writes; anything else in the file is left alone.
-pub const KEYS: [&str; 4] = ["theme", "account", "reconnect", "motion"];
+pub const KEYS: [&str; 6] = ["theme", "account", "reconnect", "motion", "custom_theme", "custom_themes"];
+/// The colour roles of a theme, in the order of rpctool/tui/themes.py.
+pub const ROLES: [&str; 14] = ["bg", "raise", "line", "line-hi", "text", "muted", "legend", "accent", "accent-ink", "ok", "warn", "down", "off", "sel"];
+/// Custom themes kept at most, and the longest name one has.
+pub const CUSTOM_MAX: usize = 16;
+pub const CUSTOM_NAME_MAX: usize = 32;
 
 /// The settings folder for `os` ("linux", "macos", "windows"), given the environment
 /// and the home folder: the same rule as rpctool/tui/themes.py config_dir.
@@ -65,6 +77,45 @@ pub fn valid_account(s: &str) -> bool {
     s.is_empty() || crate::ssh::valid_user(s)
 }
 
+/// `#rrggbb`, the only form of colour a theme holds.
+pub fn valid_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+/// A name a custom theme may have: plain, not padded, and not a built-in's or "auto".
+pub fn valid_theme_name(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= CUSTOM_NAME_MAX && s == s.trim() && !s.chars().any(|c| c.is_control())
+        && !THEMES.contains(&s) && s != "auto" && s != "__proto__"
+}
+
+/// One custom theme: its built-in `base` and every role, each a `#rrggbb`, and nothing else.
+pub fn valid_custom(v: &Value) -> bool {
+    let Some(o) = v.as_object() else { return false };
+    let base_ok = o.get("base").and_then(|b| b.as_str()).is_some_and(|b| THEMES.contains(&b));
+    let colours = o.get("colors").and_then(|c| c.as_object());
+    o.len() == 2 && base_ok && colours.is_some_and(|c| {
+        c.len() == ROLES.len() && ROLES.iter().all(|r| c.get(*r).and_then(|x| x.as_str()).is_some_and(valid_colour))
+    })
+}
+
+/// The custom themes in `v` that are fine, or all of it: `strict` says whether one that is not is an
+/// error (what is written) or just left out (what another program wrote).
+fn custom_themes_of(v: &Value, strict: bool) -> Result<Map<String, Value>, String> {
+    let Some(o) = v.as_object() else { return if strict { Err("custom_themes: that is not a value it can have".into()) } else { Ok(Map::new()) } };
+    if strict && o.len() > CUSTOM_MAX {
+        return Err(format!("custom_themes: at most {CUSTOM_MAX} themes are kept"));
+    }
+    let mut out = Map::new();
+    for (name, t) in o {
+        if valid_theme_name(name) && valid_custom(t) {
+            out.insert(name.clone(), t.clone());
+        } else if strict {
+            return Err(format!("custom_themes: {name:?} is not a theme it can keep"));
+        }
+    }
+    Ok(out)
+}
+
 /// `doc` with `patch` applied. Only RPC Studio's own keys may be changed, each to a
 /// value it allows; `null` removes one (the theme back to "follow the system").
 pub fn merge(mut doc: Map<String, Value>, patch: &Map<String, Value>) -> Result<Map<String, Value>, String> {
@@ -74,6 +125,8 @@ pub fn merge(mut doc: Map<String, Value>, patch: &Map<String, Value>) -> Result<
             ("theme", Value::String(t)) => THEMES.contains(&t.as_str()),
             ("account", Value::String(a)) => valid_account(a),
             ("reconnect" | "motion", Value::Bool(_)) => true,
+            ("custom_themes", v) => custom_themes_of(v, true).is_ok(),
+            ("custom_theme", Value::String(_)) => true,   // that it names a theme is checked below, in the file as it will be
             _ => false,
         };
         if !ok {
@@ -83,6 +136,15 @@ pub fn merge(mut doc: Map<String, Value>, patch: &Map<String, Value>) -> Result<
             doc.remove(k);
         } else {
             doc.insert(k.clone(), v.clone());
+        }
+    }
+    // The chosen custom theme has to be there: not a ghost, and not one removed from under the choice.
+    // Only when this patch touches them: a stale choice another program left must not stop an unrelated save.
+    let touched = patch.contains_key("custom_theme") || patch.contains_key("custom_themes");
+    if let Some(c) = doc.get("custom_theme").filter(|_| touched) {
+        let there = c.as_str().is_some_and(|n| doc.get("custom_themes").is_some_and(|t| custom_themes_of(t, false).is_ok_and(|m| m.contains_key(n))));
+        if !there {
+            return Err("custom_theme: that is not one of the custom themes".into());
         }
     }
     Ok(doc)
@@ -115,11 +177,16 @@ pub fn stamp(path: &Path) -> String {
 pub fn view(doc: &Map<String, Value>) -> Value {
     let theme = doc.get("theme").and_then(|v| v.as_str()).filter(|t| THEMES.contains(t));
     let account = doc.get("account").and_then(|v| v.as_str()).filter(|a| valid_account(a)).unwrap_or("");
+    // Only what is valid: another program may have written anything into these.
+    let custom = doc.get("custom_themes").map(|v| custom_themes_of(v, false).unwrap_or_default()).unwrap_or_default();
+    let chosen = doc.get("custom_theme").and_then(|v| v.as_str()).filter(|n| custom.contains_key(*n));
     json!({
         "theme": theme,
         "account": account,
         "reconnect": doc.get("reconnect").and_then(|v| v.as_bool()).unwrap_or(true),
         "motion": doc.get("motion").and_then(|v| v.as_bool()).unwrap_or(true),
+        "custom_theme": chosen,
+        "custom_themes": custom,
     })
 }
 
@@ -251,7 +318,7 @@ mod tests {
         let d = merge(doc.clone(), &patch(json!({"account": "dash", "reconnect": false, "motion": false}))).unwrap();
         assert_eq!(d["something_else"], json!({"kept": true}));
         assert_eq!(d["theme"], json!("amber"));
-        assert_eq!(view(&d), json!({"theme": "amber", "account": "dash", "reconnect": false, "motion": false}));
+        assert_eq!(view(&d), json!({"theme": "amber", "account": "dash", "reconnect": false, "motion": false, "custom_theme": null, "custom_themes": {}}));
         // null puts the theme back to following the system
         let d = merge(d, &patch(json!({"theme": null}))).unwrap();
         assert!(!d.contains_key("theme"));
@@ -263,9 +330,107 @@ mod tests {
         assert!(merge(doc.clone(), &patch(json!({"account": ""}))).is_ok());
     }
 
+    /// A custom theme as the page writes it: the same fourteen colour roles the built-in
+    /// themes have (rpctool/tui/themes.py, web/css/themes.css), and the built-in it was copied from.
+    fn mine() -> Value {
+        json!({"base": "tui", "colors": {
+            "bg": "#101418", "raise": "#1a2027", "line": "#2c3640", "line-hi": "#46566a", "text": "#d8dee6", "muted": "#8793a3",
+            "legend": "#98a4b5", "accent": "#e0a030", "accent-ink": "#101418", "ok": "#3ab36a", "warn": "#e0b030", "down": "#e0483f",
+            "off": "#5a6573", "sel": "#eef2f6"}})
+    }
+
+    #[test]
+    fn a_custom_theme_is_kept_beside_the_built_in_one_so_other_programs_still_work() {
+        let patch = |v: Value| v.as_object().unwrap().clone();
+        let mut doc = Map::new();
+        doc.insert("theme".into(), json!("amber"));
+        doc.insert("something_else".into(), json!(1));
+        let d = merge(doc, &patch(json!({"custom_themes": {"my dusk": mine()}, "custom_theme": "my dusk", "theme": "tui"}))).unwrap();
+        // `theme` is still a built-in name: the terminal program and Orbit read it and draw that one
+        assert_eq!(d["theme"], json!("tui"));
+        assert_eq!(d["something_else"], json!(1));
+        let v = view(&d);
+        assert_eq!(v["custom_theme"], json!("my dusk"));
+        assert_eq!(v["custom_themes"]["my dusk"], mine());
+        // choosing a built-in one again takes the custom choice off but keeps the theme in the file
+        let d = merge(d, &patch(json!({"theme": "frost", "custom_theme": null}))).unwrap();
+        assert!(!d.contains_key("custom_theme"));
+        assert!(d.contains_key("custom_themes"), "the theme itself is kept");
+        // removing the last one
+        let d = merge(d, &patch(json!({"custom_themes": {}}))).unwrap();
+        assert_eq!(view(&d)["custom_themes"], json!({}));
+    }
+
+    #[test]
+    fn a_custom_theme_that_is_not_one_is_refused() {
+        let patch = |v: Value| v.as_object().unwrap().clone();
+        let with = |name: &str, t: Value| patch(json!({"custom_themes": {name: t}}));
+        assert!(merge(Map::new(), &with("ok name", mine())).is_ok());
+        // names
+        for bad in ["", " lead", "trail ", "tui", "paper", "auto", "__proto__", &"x".repeat(33), "tab\there", "new\nline"] {
+            assert!(merge(Map::new(), &with(bad, mine())).is_err(), "{bad:?}");
+        }
+        // colours: every role, each #rrggbb
+        let mut m = mine();
+        m["colors"].as_object_mut().unwrap().remove("sel");
+        assert!(merge(Map::new(), &with("a", m)).is_err(), "a role missing");
+        let mut m = mine();
+        m["colors"]["extra"] = json!("#000000");
+        assert!(merge(Map::new(), &with("a", m)).is_err(), "a role that does not exist");
+        for bad in ["red", "#fff", "#12345g", "#1234567", "101418", "", "#10141"] {
+            let mut m = mine();
+            m["colors"]["bg"] = json!(bad);
+            assert!(merge(Map::new(), &with("a", m)).is_err(), "{bad:?}");
+        }
+        let mut m = mine();
+        m["colors"]["bg"] = json!(3);
+        assert!(merge(Map::new(), &with("a", m)).is_err());
+        // the built-in it came from has to be one
+        let mut m = mine();
+        m["base"] = json!("nope");
+        assert!(merge(Map::new(), &with("a", m)).is_err());
+        let mut m = mine();
+        m.as_object_mut().unwrap().remove("base");
+        assert!(merge(Map::new(), &with("a", m)).is_err());
+        // a stale choice left by another program does not stop an unrelated save
+        let mut stale = Map::new();
+        stale.insert("custom_theme".into(), json!("ghost"));
+        assert!(merge(stale, &patch(json!({"account": "dash"}))).is_ok());
+        // shapes
+        assert!(merge(Map::new(), &patch(json!({"custom_themes": []}))).is_err());
+        assert!(merge(Map::new(), &patch(json!({"custom_themes": {"a": 3}}))).is_err());
+        // no more than CUSTOM_MAX
+        let many: Map<String, Value> = (0..=CUSTOM_MAX).map(|i| (format!("t{i}"), mine())).collect();
+        assert!(merge(Map::new(), &patch(json!({"custom_themes": many}))).is_err());
+        let fits: Map<String, Value> = (0..CUSTOM_MAX).map(|i| (format!("t{i}"), mine())).collect();
+        assert!(merge(Map::new(), &patch(json!({"custom_themes": fits}))).is_ok());
+        // the chosen one has to exist, in the file as it will be
+        assert!(merge(Map::new(), &patch(json!({"custom_theme": "ghost"}))).is_err());
+        assert!(merge(Map::new(), &patch(json!({"custom_theme": 3}))).is_err());
+        assert!(merge(Map::new(), &patch(json!({"custom_themes": {"a": mine()}, "custom_theme": "a"}))).is_ok());
+        let d = merge(Map::new(), &patch(json!({"custom_themes": {"a": mine()}, "custom_theme": "a"}))).unwrap();
+        assert!(merge(d.clone(), &patch(json!({"custom_themes": {}}))).is_err(), "the chosen one cannot be removed from under the choice");
+        assert!(merge(d, &patch(json!({"custom_themes": {}, "custom_theme": null}))).is_ok());
+    }
+
+    #[test]
+    fn what_another_program_wrote_into_the_custom_keys_is_not_trusted() {
+        // the page sees only what is valid: a half-written theme, or a choice of one that is not there
+        let mut doc = Map::new();
+        doc.insert("custom_themes".into(), json!({"good": mine(), "bad": {"base": "tui", "colors": {"bg": "#12"}}, "tui": mine(), "three": 3}));
+        doc.insert("custom_theme".into(), json!("bad"));
+        let v = view(&doc);
+        assert_eq!(v["custom_themes"], json!({"good": mine()}));
+        assert_eq!(v["custom_theme"], Value::Null);
+        doc.insert("custom_theme".into(), json!("good"));
+        assert_eq!(view(&doc)["custom_theme"], json!("good"));
+        doc.insert("custom_themes".into(), json!("nonsense"));
+        assert_eq!(view(&doc)["custom_themes"], json!({}));
+    }
+
     #[test]
     fn defaults_and_a_bad_file() {
-        assert_eq!(view(&Map::new()), json!({"theme": null, "account": "", "reconnect": true, "motion": true}));
+        assert_eq!(view(&Map::new()), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "custom_theme": null, "custom_themes": {}}));
         let d = scratch("bad");
         let f = d.join("rpc-tui").join("config.json");
         assert!(load(&f).is_empty());
@@ -274,7 +439,7 @@ mod tests {
         std::fs::write(&f, b"[1, 2]").unwrap();
         assert!(load(&f).is_empty());
         std::fs::write(&f, br#"{"theme": "nope", "account": "../x", "motion": 1}"#).unwrap();
-        assert_eq!(view(&load(&f)), json!({"theme": null, "account": "", "reconnect": true, "motion": true}));
+        assert_eq!(view(&load(&f)), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "custom_theme": null, "custom_themes": {}}));
         let _ = std::fs::remove_dir_all(&d);
     }
 
