@@ -7,6 +7,8 @@
 // The app opens only a path its own port list returned, so the page cannot use
 // this to open anything else on the computer.
 
+import { openFailureName } from "./porterror.js";
+
 export function tauriPresent() {
   return typeof window !== "undefined" && !!(window.__TAURI__ && window.__TAURI__.core);
 }
@@ -46,9 +48,10 @@ class TauriPort {
     try {
       id = await invoke("serial_open", { path: this.path, baud: baudRate, onData: data, onState: state });
     } catch (e) {
-      // The page explains a NetworkError as "another program has this port open".
+      // A port this account may not open is told apart from one another program
+      // holds (the page explains a NetworkError as "another program has this port open").
       const s = String(e);
-      throw new DOMException(s, /busy|denied|in use|resource/i.test(s) ? "NetworkError" : "InvalidStateError");
+      throw new DOMException(s, openFailureName(s));
     }
     this.id = id;
     this.readable = new ReadableStream({

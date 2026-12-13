@@ -7,6 +7,7 @@ import { adoptRemoteLink,
 import { linkArch, packagesPane } from "./pkgs.js";
 import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
 import { tauriPresent, tauriSerial } from "./tauriserial.js";
+import { PERMISSION, FIX_ACCESS, openFailureText } from "./porterror.js";
 import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
 import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint,
@@ -325,12 +326,22 @@ async function changeAccount() {
 
 // --- connecting ------------------------------------------------------------------
 
+function onLinux() {
+  const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  return /linux/i.test(p) && !/android/i.test(navigator.userAgent || "");
+}
+
 // What the browser says when it cannot open a port, in words that say what
 // to do about it. DEVICE-UNCONFIRMED: NetworkError for a port another program holds is
 // Chrome's documented behaviour, not yet seen through this page.
 function openError(e) {
   const n = e && e.name;
-  if (n === "NetworkError") return new RpcError("Another program has this port open: a terminal, Thonny, rpc term, or this page in another tab. Close it there, then choose the device again.");
+  if (n === PERMISSION) {
+    const err = new RpcError(openFailureText(n, { linux: onLinux() }));
+    err.fix = FIX_ACCESS;
+    return err;
+  }
+  if (n === "NetworkError") return new RpcError(openFailureText(n));
   if (n === "InvalidStateError") return new RpcError("That port is already open in this page. Disconnect first.");
   if (n === "SecurityError") return new RpcError("The browser did not allow this page to open the port.");
   return e;

@@ -145,6 +145,19 @@ impl Ports {
     }
 }
 
+/// What the page is told when the system will not open a port. On Linux and macOS a
+/// refusal for lack of permission (an account outside the dialout group) starts with
+/// "permission denied", which the page tells apart from a port another program holds
+/// (web/js/porterror.js). On Windows "access denied" is how a COM port held by another
+/// program fails, so it is left to read as busy.
+fn open_error(e: serialport::Error) -> String {
+    #[cfg(unix)]
+    if matches!(e.kind, serialport::ErrorKind::Io(ErrorKind::PermissionDenied)) {
+        return format!("permission denied: {}", e.description);
+    }
+    e.to_string()
+}
+
 #[tauri::command]
 pub fn serial_list() -> Vec<PortInfo> {
     list()
@@ -167,7 +180,7 @@ pub fn serial_open(
     if ports.open.lock().unwrap_or_else(|e| e.into_inner()).len() >= OPEN_MAX {
         return Err("too many ports open".into());
     }
-    let port = serialport::new(&path, baud).timeout(WRITE_WAIT).open().map_err(|e| e.to_string())?;
+    let port = serialport::new(&path, baud).timeout(WRITE_WAIT).open().map_err(open_error)?;
     let session = Session::start(
         port,
         move |b| {
@@ -284,6 +297,28 @@ mod tests {
         assert_eq!(safe_file_name("a\u{0}b\nc.txt"), "abc.txt");
         assert_eq!(safe_file_name("RPCortex-v2.0.736-pico2_w.uf2"), "RPCortex-v2.0.736-pico2_w.uf2");
         assert_eq!(safe_file_name(&"x".repeat(500)).len(), 120);
+    }
+
+    /// A device node this account may not open (an account outside the dialout group
+    /// meets exactly this) is reported as permission denied, not as busy.
+    #[cfg(unix)]
+    #[test]
+    fn a_port_without_permission_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = std::env::temp_dir().join(format!("rpc-studio-noaccess-{}", std::process::id()));
+        std::fs::write(&f, b"").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root opens anything: there is nothing to check for that account.
+        let can = std::fs::File::open(&f).is_ok();
+        let r = serialport::new(f.to_str().unwrap(), 115200).open();
+        let _ = std::fs::remove_file(&f);
+        if can {
+            return;
+        }
+        let Err(e) = r else { panic!("opened a file with no permissions") };
+        let text = open_error(e);
+        assert!(text.starts_with("permission denied:"), "{text}");
+        assert!(!text.to_lowercase().contains("busy"), "{text}");
     }
 
     #[test]

@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- **The desktop app no longer blames another program when it is not allowed to open a serial port.** On Linux, an account outside the dialout group was told "Another program has this port open", which sent people looking in the wrong place. A refusal for lack of permission now has its own message, which names the group. A port that really is held by another program says what it always did.
 - After `rpc flash` on a board with Wi-Fi, installing the system packages no longer reports a failure when the board is already fetching them itself at boot. Studio waits for the board's own fetch (up to three minutes) and installs only what is still missing.
 - After writing, backing up or identifying an ESP32-S3, the board starts its firmware again. esptool's usual reset left one on its own USB port waiting in the boot ROM's download mode until it was reset by hand; it now ends with a watchdog reset on that chip.
 
