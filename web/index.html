@@ -136,11 +136,17 @@
     <section class="pane" id="pane-files" role="tabpanel" aria-labelledby="tab-files" hidden>
       <div class="pane-error" id="files-error" role="alert" hidden></div>
       <section class="box"><h1 class="lg">files</h1>
+        <form class="pathbar" id="pathbar" autocomplete="off">
+          <label class="sr" for="path-input">Path</label>
+          <input id="path-input" class="inp" spellcheck="false" autocapitalize="off" placeholder="/home/root" aria-describedby="files-hint">
+          <button type="submit" id="path-go">Go</button>
+        </form>
         <div class="toolbar">
           <nav class="crumbs" id="crumbs" aria-label="Folder"></nav>
           <span class="sp"></span>
           <button id="btn-up" title="Up one folder">Up</button>
           <button id="btn-refresh">Refresh</button>
+          <button id="btn-newfile">New file</button>
           <button id="btn-mkdir">New folder</button>
           <button class="primary" id="btn-upload">Upload files</button>
           <input type="file" id="upload-input" multiple hidden>
@@ -150,9 +156,19 @@
             <thead><tr><th>Name</th><th class="num">Size</th><th class="acts"><span class="sr">Actions</span></th></tr></thead>
             <tbody id="file-rows"></tbody>
           </table>
-          <p class="drop-hint">Drop files here to upload them into this folder.</p>
+          <p class="drop-hint" id="files-hint">Double-click (or Enter) opens a folder, or a text file in the editor below; other files are offered for download. Right-click (or Shift+F10) for more. Drop files here to upload them, or onto a folder to upload into it. Ctrl+L types a path.</p>
         </div>
         <ul class="transfers" id="transfers"></ul>
+      </section>
+      <section class="box editor" id="editor" hidden>
+        <h2 class="lg" id="ed-title">editing</h2>
+        <div class="toolbar">
+          <span class="hint" id="ed-status" aria-live="polite"></span>
+          <span class="sp"></span>
+          <button class="primary" id="ed-save" disabled>Save</button>
+          <button id="ed-close">Close</button>
+        </div>
+        <textarea id="ed-text" class="ed-text" spellcheck="false" wrap="off" autocapitalize="off" aria-label="File contents"></textarea>
       </section>
     </section>
 
@@ -342,6 +358,8 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="assertive"></div>
+
+<ul class="ctx" id="ctx" role="menu" aria-label="Actions" hidden></ul>
 
 <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-body">
   <form method="dialog">

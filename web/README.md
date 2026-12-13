@@ -68,7 +68,7 @@ open in one program at a time, so close any other terminal on it first.
 |---|---|
 | Connect | Choose the device, log in if it asks, see background messages, reset to BOOTSEL. |
 | Terminal | The console, keys straight through. xterm.js when it can be loaded, a plain terminal when it cannot. |
-| Files | Browse folders, upload by picker or by dropping files on the list, download, rename, delete, make folders. Every transfer is SHA-256 checked. |
+| Files | Works like a file manager: double-click (or Enter) opens a folder, or a text file in an editor under the list (a file that is not text, or over 256 KB, is offered for download); a path bar takes a typed path (Ctrl+L); right-click (or Shift+F10) gives open, edit, download, rename, delete, new file and new folder; files dropped on the list, or on a folder in it, are uploaded. Replacing anything (an upload onto a name that is there, a rename onto a file, a save over a file that changed on the board) and deleting ask first. Every transfer is SHA-256 checked. |
 | Run | Run a command line through the device's shell and see its output and exit status. Stop sends Ctrl+C. |
 | Packages | What is installed against the repository, with Update all, Update, Remove and Install; each package's architecture and ABI; a `.app` file from this computer. |
 | Firmware | The device's version against the latest release, the release notes and which boards have run it, and three ways to update. |
@@ -206,6 +206,7 @@ css/style.css      light and dark, from prefers-color-scheme
 js/link.js         the protocol client; no DOM, also runs in Node and Deno
 js/version.js      the device's version comparison, and where a device stands against a release
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
+js/files.js        the Files tab's logic: typed paths, what a double-click opens, the menu, and every write that asks before it replaces; no DOM
 js/pkgs.js         the Packages tab: installed against the index, upgrades, then the pane
 js/repo.js         the package index: architecture rules and verification
 js/pkgcompat.js    what a package needs of the firmware (minos, needs, abi), as the board's pkg checks it
@@ -242,6 +243,7 @@ No dependencies and no browser. `os/host/run_all.sh` runs every file here.
   network, a failed download, a wrong password); from the page (the PUT to
   `/os/update.bin`, making room, `from-file` at the prompt, an image the device
   refuses); and why EXEC cannot be used for either question.
+- `files.test.js`: typed paths, names, text against binary, the right-click menu for each kind of entry, opening a path, saving over a file that changed, and an upload, a new file, a new folder and a rename each refusing to replace what is there without asking.
 - `pkgs.test.js`: reading what is installed, the plan against the index, Update
   all with a wrong password and a lapsed grace, a bad download among good ones, an
   RP2040 never being sent an `armv8m` package, and removing.

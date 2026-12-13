@@ -284,6 +284,29 @@ td.empty { color: var(--muted); }
 .drop.over { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .drop-hint { color: var(--muted); font-size: 12px; padding: 6px 10px; margin: 0; border-top: 1px dashed var(--line); max-width: none; }
 
+/* files as a file manager: path bar, selectable rows, right-click menu, editor */
+.pathbar { display: flex; gap: 7px; margin-bottom: 8px; }
+.pathbar .inp { flex: 1 1 auto; min-width: 0; color: var(--p-path); }
+.files tbody tr[data-path] { cursor: default; user-select: none; }
+.files tbody tr[data-path]:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.files tbody tr.sel { background: var(--accent-soft); }
+.files tbody tr.drop-target { outline: 1px dashed var(--accent); outline-offset: -1px; background: var(--accent-soft); }
+.ctx { position: fixed; z-index: 30; min-width: 12rem; margin: 0; padding: 4px 0; list-style: none; border: 1px solid var(--line-hi); background: var(--bg);
+       box-shadow: 0 6px 22px rgba(0, 0, 0, .45); }
+.ctx[hidden] { display: none; }
+.ctx:not([hidden]) { animation: fadeIn .12s ease both; }
+.ctx li { display: block; }
+.ctx li.sep { height: 0; margin: 4px 0; border-top: 1px dashed var(--line); }
+.ctx button { display: block; width: 100%; text-align: left; padding: 3px 14px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--accent); color: var(--accent-ink); outline: none; }
+.ctx button.danger { color: var(--down); }
+.ctx button.danger:hover:not(:disabled), .ctx button.danger:focus-visible { background: var(--down); color: var(--bg); }
+.ctx button:disabled { opacity: .45; cursor: default; }
+.editor .ed-text { display: block; width: 100%; min-height: 18rem; height: 55vh; resize: vertical; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font: inherit; line-height: 1.45; tab-size: 4; white-space: pre; overflow: auto; }
+.editor .ed-text:focus { border-color: var(--accent); outline: none; }
+.editor .toolbar .hint.dirty { color: var(--warn); }
+
 /* transfers: Orbit's progress bar, striped while it moves */
 .transfers { list-style: none; padding: 0; margin: 10px 0 0; }
 .transfers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; padding: 4px 0;

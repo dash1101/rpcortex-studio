@@ -14,6 +14,7 @@ import { saveCred, listCreds, forgetCred } from "./blestore.js";
 import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint,
   scanBoards, pairOverNetwork, shortFingerprint, probeAddress, parseAddress, followsScan } from "./wifi.js";
 import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard, pickPort } from "./settings.js";
+import { SYSTEM_DIRS, isSystem as isSystemPath, EDIT_MAX, resolvePath, checkName, menuFor, openAction, sortEntries, openPath, writeText, newFile, newFolder as makeFolder, renameEntry as moveEntry, uploadInto } from "./files.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -25,7 +26,6 @@ const LINK_PANES = new Set(["files", "run", "packages", "device"]);
 // Panes with an error line of their own (`<pane>-error`), where a failure is
 // shown beside what it was about rather than in a toast.
 const ERROR_PANES = new Set(["home", "files", "run", "packages", "firmware", "device"]);
-const SYSTEM_DIRS = new Set(["/os", "/os/pkg", "/etc", "/home", "/tmp", "/usb"]);
 mark("page script running");
 watchPaint();
 document.addEventListener("DOMContentLoaded", () => mark("DOMContentLoaded"));
@@ -42,6 +42,8 @@ const S = {
   term: null,
   pane: "home",
   cwd: "/",
+  sel: null,          // the path of the row selected in Files
+  ed: null,           // the file open in the Files editor: {path, text (as saved), opened}
   runAbort: null,
   fw: null,           // the Firmware pane (updates.js)
   pk: null,           // the Packages pane (pkgs.js)
@@ -769,9 +771,11 @@ function showKeys() {
 
 async function loadDir(path) {
   const link = await needLink();
-  const ents = await link.ls(path);
+  const ents = sortEntries(await link.ls(path));
   S.cwd = path;
-  ents.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "d" ? -1 : 1));
+  S.sel = null;
+  closeMenu();
+  $("#path-input").value = path;
   const crumbs = $("#crumbs");
   crumbs.textContent = "";
   crumbs.append(el("button", { onclick: () => loadDir("/").catch(fail) }, "/"));
@@ -788,20 +792,258 @@ async function loadDir(path) {
     const full = joinPath(path, e.name);
     // The device refuses to move or remove these; no point offering it.
     const fixed = SYSTEM_DIRS.has(full);
-    const name = e.type === "d"
-      ? el("button", { class: "link name dir", onclick: () => loadDir(full).catch(fail) }, e.name)
-      : el("span", { class: "name" }, e.name);
-    rows.append(el("tr", {},
-      el("td", {}, name),
-      el("td", { class: "num" }, e.type === "d" ? "" : human(e.size)),
+    const dir = e.type === "d";
+    rows.append(el("tr", { tabindex: "0", "data-path": full, "data-type": e.type, "data-size": String(e.size), "aria-selected": "false" },
+      el("td", {}, el("span", { class: "name" + (dir ? " dir" : "") }, e.name)),
+      el("td", { class: "num" }, dir ? "" : human(e.size)),
       el("td", { class: "acts" },
-        e.type === "d" ? null : el("button", { onclick: () => downloadFile(full, e.size).catch(fail), title: "Download to this computer" }, "Download"),
+        dir ? null : el("button", { onclick: () => downloadFile(full, e.size).catch(fail), title: "Download to this computer" }, "Download"),
         " ",
         fixed ? null : el("button", { onclick: () => renameEntry(full).catch(fail) }, "Rename"),
         " ",
-        fixed ? null : el("button", { class: "danger", onclick: () => deleteEntry(full, e.type === "d").catch(fail) }, "Delete"))));
+        fixed ? null : el("button", { class: "danger", onclick: () => deleteEntry(full, dir).catch(fail) }, "Delete"))));
   }
   renderPrompt();
+}
+
+// The row a thing in the listing is: {type, path, size}, from its data.
+const entryOf = (tr) => (tr ? { type: tr.dataset.type, path: tr.dataset.path, size: parseInt(tr.dataset.size || "0", 10) } : null);
+
+function select(tr) {
+  for (const r of document.querySelectorAll("#file-rows tr.sel")) { r.classList.remove("sel"); r.setAttribute("aria-selected", "false"); }
+  S.sel = tr ? tr.dataset.path : null;
+  if (tr) { tr.classList.add("sel"); tr.setAttribute("aria-selected", "true"); }
+}
+
+// Double-click, Enter, or Open: a folder is entered; a text file opens in the editor;
+// anything else (too large, or not text) is offered as a download.
+async function openEntry(e) {
+  clearError("files");
+  if (openAction(e) === "enter") { await loadDir(e.path); return; }
+  await openFile(e.path);
+}
+
+async function openFile(path) {
+  if (!(await leaveEditor())) return;
+  const link = await needLink();
+  const name = path.split("/").pop();
+  const r = await openPath(link, path);
+  if (r.kind === "missing") throw new RpcError(`There is no file or folder at ${path}.`);
+  if (r.kind === "dir") { await loadDir(path); return; }
+  if (r.kind === "large" || r.kind === "binary") {
+    const why = r.kind === "large"
+      ? `${name} is ${human(r.size)}, more than the ${human(EDIT_MAX)} that opens here for editing.`
+      : `${name} does not look like text, so it is not opened for editing.`;
+    if (await ask({ title: `Download ${name}?`, body: why + " Download it to this computer instead?", ok: "Download" })) await downloadFile(path, r.size);
+    return;
+  }
+  showEditor(r);
+}
+
+// --- the editor under the listing ---------------------------------------------------------
+
+const dirty = () => !!(S.ed && $("#ed-text").value !== S.ed.text);
+
+function showEditor(r) {
+  S.ed = { path: r.path, text: r.text, opened: r };
+  $("#editor").hidden = false;
+  $("#ed-title").textContent = "editing " + r.path;
+  $("#ed-text").value = r.text;
+  edState();
+  $("#editor").scrollIntoView({ block: "nearest" });
+  $("#ed-text").focus();
+}
+
+function edState() {
+  const d = dirty();
+  const st = $("#ed-status");
+  st.textContent = d ? "Unsaved changes." : S.ed ? `${human(S.ed.opened.size)}, saved as it is.` : "";
+  st.classList.toggle("dirty", d);
+  $("#ed-save").disabled = !d;
+}
+
+// Opening another file or closing with unsaved changes asks first; true to go on.
+async function leaveEditor() {
+  if (!dirty()) return true;
+  return !!(await ask({ title: "Discard the changes?", body: `${S.ed.path} has changes that are not saved.`, ok: "Discard", danger: true }));
+}
+
+function closeEditor() {
+  S.ed = null;
+  $("#editor").hidden = true;
+  $("#ed-text").value = "";
+}
+
+async function saveEditor() {
+  if (!S.ed || !dirty()) return;
+  const link = await needLink();
+  const text = $("#ed-text").value;
+  if (await writeText(link, S.ed.path, text, S.ed.opened, ask)) {
+    const bytes = new TextEncoder().encode(text);
+    S.ed = { path: S.ed.path, text, opened: { ...S.ed.opened, bytes, size: bytes.length, text } };
+    edState();
+    toast(`Saved ${S.ed.path}.`);
+    if (S.cwd === parentPath(S.ed.path)) await loadDir(S.cwd);
+  }
+}
+
+// --- a typed path --------------------------------------------------------------------------
+
+async function goToPath(typed) {
+  clearError("files");
+  const link = await needLink();
+  const path = resolvePath(S.cwd, typed);
+  const r = await openPath(link, path);
+  if (r.kind === "missing") { $("#path-input").value = S.cwd; throw new RpcError(`There is no file or folder at ${path}.`); }
+  if (r.kind === "dir") { await loadDir(path); return; }
+  // A file: its folder is shown, and the file opened as a double-click would.
+  await loadDir(parentPath(path));
+  const row = [...document.querySelectorAll("#file-rows tr[data-path]")].find((x) => x.dataset.path === path);
+  if (row) { select(row); row.scrollIntoView({ block: "nearest" }); }
+  await openFile(path);
+}
+
+// --- the right-click menu ------------------------------------------------------------------
+
+let menuReturn = null;
+
+function closeMenu(refocus = false) {
+  const m = $("#ctx");
+  if (m.hidden) return;
+  m.hidden = true;
+  m.textContent = "";
+  if (refocus && menuReturn && menuReturn.isConnected) menuReturn.focus();
+  menuReturn = null;
+}
+
+const FILE_ACTIONS = {
+  open: (e) => openEntry(e),
+  edit: (e) => openFile(e.path),
+  download: (e) => downloadFile(e.path, e.size),
+  rename: (e) => renameEntry(e.path),
+  delete: (e) => deleteEntry(e.path, e.type === "d"),
+  "new-file": () => newFileHere(),
+  "new-folder": () => newFolderHere(),
+  upload: () => $("#upload-input").click(),
+  refresh: () => loadDir(S.cwd),
+};
+
+function openMenu(entry, x, y, from) {
+  const m = $("#ctx");
+  closeMenu();
+  menuReturn = from;
+  m.textContent = "";
+  for (const it of menuFor(entry)) {
+    if (it.sep) { m.append(el("li", { class: "sep", role: "separator" })); continue; }
+    m.append(el("li", { role: "none" }, el("button", {
+      role: "menuitem", tabindex: "-1", class: it.danger ? "danger" : "", disabled: it.disabled || null, title: it.why || null,
+      onclick: () => { closeMenu(); Promise.resolve(FILE_ACTIONS[it.id](entry)).catch(fail); },
+    }, it.label)));
+  }
+  m.hidden = false;
+  // Kept inside the window.
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + "px";
+  m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + "px";
+  const first = m.querySelector("button:not(:disabled)");
+  if (first) first.focus();
+}
+
+function menuKeys(e) {
+  const m = $("#ctx");
+  if (m.hidden) return;
+  const items = [...m.querySelectorAll("button:not(:disabled)")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+  else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+  else if (e.key === "Tab") { e.preventDefault(); closeMenu(true); }
+}
+
+// Wired once: the listing's clicks, keys and drops, by delegation, since the rows are redrawn.
+function wireFiles() {
+  const rows = $("#file-rows"), drop = $("#drop");
+  rows.addEventListener("click", (e) => { const tr = e.target.closest("tr[data-path]"); if (tr && !e.target.closest("button")) select(tr); });
+  rows.addEventListener("dblclick", (e) => {
+    const tr = e.target.closest("tr[data-path]");
+    if (tr && !e.target.closest("button")) openEntry(entryOf(tr)).catch(fail);
+  });
+  rows.addEventListener("keydown", (e) => {
+    const tr = e.target.closest("tr[data-path]");
+    if (!tr || e.target !== tr) return;
+    const all = [...rows.querySelectorAll("tr[data-path]")];
+    const i = all.indexOf(tr);
+    const ent = entryOf(tr);
+    if (e.key === "Enter") { e.preventDefault(); openEntry(ent).catch(fail); }
+    else if (e.key === "ArrowDown" && all[i + 1]) { e.preventDefault(); all[i + 1].focus(); select(all[i + 1]); }
+    else if (e.key === "ArrowUp" && all[i - 1]) { e.preventDefault(); all[i - 1].focus(); select(all[i - 1]); }
+    else if (e.key === "F2" && !menuFor(ent).find((m) => m.id === "rename").disabled) { e.preventDefault(); renameEntry(ent.path).catch(fail); }
+    else if (e.key === "Delete" && !menuFor(ent).find((m) => m.id === "delete").disabled) { e.preventDefault(); deleteEntry(ent.path, ent.type === "d").catch(fail); }
+    else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const r = tr.getBoundingClientRect();
+      select(tr);
+      openMenu(ent, r.left + 24, r.bottom, tr);
+    }
+  });
+  rows.addEventListener("focusin", (e) => { const tr = e.target.closest("tr[data-path]"); if (tr && e.target === tr) select(tr); });
+  drop.addEventListener("contextmenu", (e) => {
+    if (S.mode !== "link") return;
+    e.preventDefault();
+    const tr = e.target.closest("tr[data-path]");
+    if (tr) select(tr);
+    openMenu(entryOf(tr), e.clientX, e.clientY, tr || $("#path-input"));
+  });
+  // The menu closes on any press outside it, on scrolling, and on leaving the pane.
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#ctx")) closeMenu(); }, true);
+  document.addEventListener("keydown", menuKeys, true);
+  addEventListener("resize", () => closeMenu());
+  addEventListener("blur", () => closeMenu());
+  document.addEventListener("scroll", () => closeMenu(), true);
+
+  // Drops: files on the listing go into this folder; on a folder's row, into that folder.
+  const target = (e) => e.target.closest("tr[data-type='d']");
+  drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+    for (const r of rows.querySelectorAll("tr.drop-target")) r.classList.remove("drop-target");
+    const t = target(e);
+    if (t) t.classList.add("drop-target");
+  });
+  drop.addEventListener("dragleave", (e) => {
+    if (drop.contains(e.relatedTarget)) return;
+    drop.classList.remove("over");
+    for (const r of rows.querySelectorAll("tr.drop-target")) r.classList.remove("drop-target");
+  });
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    const t = target(e);
+    for (const r of rows.querySelectorAll("tr.drop-target")) r.classList.remove("drop-target");
+    const items = [...(e.dataTransfer.items || [])];
+    const folders = items.filter((i) => i.webkitGetAsEntry && i.webkitGetAsEntry() && i.webkitGetAsEntry().isDirectory).length;
+    if (folders) toast("Folders are not uploaded from here; drop the files inside them, or use rpc put -r.");
+    const files = [...e.dataTransfer.files].filter((f) => f.size > 0 || f.type);
+    if (files.length) uploadFiles(files, t ? t.dataset.path : S.cwd).catch(fail);
+  });
+
+  $("#pathbar").addEventListener("submit", (e) => { e.preventDefault(); goToPath($("#path-input").value).catch(fail); });
+  $("#btn-newfile").addEventListener("click", () => newFileHere().catch(fail));
+  $("#ed-text").addEventListener("input", edState);
+  $("#ed-text").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveEditor().catch(fail); } });
+  $("#ed-save").addEventListener("click", () => saveEditor().catch(fail));
+  $("#ed-close").addEventListener("click", async () => { if (await leaveEditor()) closeEditor(); });
+  // Ctrl+L: the path bar, as in a file manager.
+  document.addEventListener("keydown", (e) => {
+    if (S.pane === "files" && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "l" && !document.querySelector("dialog[open]")) {
+      e.preventDefault();
+      $("#path-input").focus();
+      $("#path-input").select();
+    }
+  });
+  addEventListener("beforeunload", (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ""; } });
 }
 
 function transferRow(label, list = "#transfers") {
@@ -827,20 +1069,13 @@ function transferRow(label, list = "#transfers") {
   };
 }
 
-async function uploadFiles(files) {
+// Send files into `dir` (the folder shown, or the folder they were dropped on). A name
+// that is there already is asked about, each one, before it is replaced.
+async function uploadFiles(files, dir = S.cwd) {
   const link = await needLink();
-  const dir = S.cwd;
-  for (const f of files) {
-    const t = transferRow(`${f.name} to ${dir}`);
-    try {
-      const data = new Uint8Array(await f.arrayBuffer());
-      await link.put(data, joinPath(dir, f.name), { progress: t.progress, signal: t.signal });
-      t.finish("sent, SHA-256 checked");
-    } catch (e) {
-      t.finish(t.signal.aborted ? "cancelled" : explain(e), true);
-    }
-  }
-  if (S.pane === "files" && S.cwd === dir) await loadDir(dir);
+  const list = files.map((f) => ({ name: f.name, bytes: async () => new Uint8Array(await f.arrayBuffer()) }));
+  await uploadInto(link, dir, list, { confirm: ask, track: (name) => transferRow(`${name} to ${dir}`) });
+  if (S.pane === "files") await loadDir(S.cwd);
 }
 
 async function downloadFile(path, size) {
@@ -860,27 +1095,21 @@ async function downloadFile(path, size) {
   }
 }
 
-// A file command in /os or /etc runs with sudo, as a PUT there does: the device
-// asks for it, and the password given once answers both.
-const isSystem = (p) => p === "/os" || p === "/etc" || p.startsWith("/os/") || p.startsWith("/etc/");
-
-async function runChecked(line, ...paths) {
-  const link = await needLink();
-  if (paths.some(isSystem)) line = link.sudoLine(line);
-  const r = await link.exec(line);
-  if (r.rc !== 0) throw new RpcError(r.text.trim() || `${line} failed`);
-  return r;
-}
-
 async function deleteEntry(path, isDir) {
   if (path.includes("*")) throw new RpcError("rm on the device treats * as a wildcard, so this page will not remove a name that has one. Use the Terminal.");
+  const open = S.ed && (S.ed.path === path || S.ed.path.startsWith(path + "/"));
   const yes = await ask({
     title: `Delete ${path.split("/").pop()}?`,
-    body: isDir ? `${path} and everything in it will be removed from the device.` : `${path} will be removed from the device.`,
+    body: (isDir ? `${path} and everything in it will be removed from the device.` : `${path} will be removed from the device.`)
+      + (open && dirty() ? " It is open in the editor with changes that are not saved." : ""),
     ok: "Delete", danger: true,
   });
   if (!yes) return;
-  await runChecked(`rm ${isDir ? "-r " : ""}${quote(path)}`, path);
+  const link = await needLink();
+  const line = `rm ${isDir ? "-r " : ""}${quote(path)}`;
+  const r = await link.exec(isSystemPath(path) ? link.sudoLine(line) : line);
+  if (r.rc !== 0) throw new RpcError(r.text.trim() || `${line} failed`);
+  if (open) closeEditor();
   await loadDir(S.cwd);
 }
 
@@ -888,17 +1117,32 @@ async function renameEntry(path) {
   const old = path.split("/").pop();
   const name = await ask({ title: `Rename ${old}`, input: old, ok: "Rename" });
   if (!name || name === old) return;
-  if (name.includes("/")) throw new RpcError("A name cannot contain /.");
-  await runChecked(`mv ${quote(path)} ${quote(joinPath(parentPath(path), name))}`, path);
+  const link = await needLink();
+  if (!(await moveEntry(link, path, name, ask))) return;
+  if (S.ed && S.ed.path === path) { S.ed.path = joinPath(parentPath(path), name); $("#ed-title").textContent = "editing " + S.ed.path; }
   await loadDir(S.cwd);
 }
 
-async function newFolder() {
+async function newFolderHere() {
   const name = await ask({ title: "New folder", body: `In ${S.cwd}`, input: "", ok: "Create" });
   if (!name) return;
-  if (name.includes("/")) throw new RpcError("A name cannot contain /.");
-  await runChecked("mkdir " + quote(joinPath(S.cwd, name)), joinPath(S.cwd, name));
+  const bad = checkName(name);
+  if (bad) throw new RpcError(bad);
+  await makeFolder(await needLink(), joinPath(S.cwd, name));
   await loadDir(S.cwd);
+}
+
+// A new, empty file, opened in the editor straight away.
+async function newFileHere() {
+  const name = await ask({ title: "New file", body: `In ${S.cwd}`, input: "", ok: "Create" });
+  if (!name) return;
+  const bad = checkName(name);
+  if (bad) throw new RpcError(bad);
+  const link = await needLink();
+  const path = joinPath(S.cwd, name);
+  await newFile(link, path);
+  await loadDir(S.cwd);
+  await openFile(path);
 }
 
 // --- run --------------------------------------------------------------------------
@@ -1481,21 +1725,10 @@ async function start() {
 
   $("#btn-up").addEventListener("click", () => loadDir(parentPath(S.cwd)).catch(fail));
   $("#btn-refresh").addEventListener("click", () => loadDir(S.cwd).catch(fail));
-  $("#btn-mkdir").addEventListener("click", () => newFolder().catch(fail));
+  $("#btn-mkdir").addEventListener("click", () => newFolderHere().catch(fail));
   $("#btn-upload").addEventListener("click", () => $("#upload-input").click());
   $("#upload-input").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; uploadFiles(f).catch(fail); });
-  const drop = $("#drop");
-  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (e) => {
-    e.preventDefault();
-    drop.classList.remove("over");
-    const items = [...(e.dataTransfer.items || [])];
-    const folders = items.filter((i) => i.webkitGetAsEntry && i.webkitGetAsEntry() && i.webkitGetAsEntry().isDirectory).length;
-    if (folders) toast("Folders are not uploaded from here; drop the files inside them, or use rpc put -r.");
-    const files = [...e.dataTransfer.files].filter((f) => f.size > 0 || f.type);
-    if (files.length) uploadFiles(files).catch(fail);
-  });
+  wireFiles();
 
   $("#run-form").addEventListener("submit", (e) => { e.preventDefault(); runCommand($("#run-input").value); });
   $("#run-stop").addEventListener("click", () => { if (S.runAbort) S.runAbort.abort(); });
