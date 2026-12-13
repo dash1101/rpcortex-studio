@@ -238,6 +238,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
             TuiButton("look again") { s.scan() }
         }
         WifiBox(s)
+        AddressBox(s)
         if (BuildConfig.DEBUG) {
             var addr by remember { mutableStateOf("10.0.2.2:7777") }
             LegendBox("debug: a console relayed over tcp") {
@@ -308,6 +309,56 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
     forgetting?.let { b ->
         Confirm("Forget ${b.name}? To connect over Wi-Fi again it has to be paired again over USB.", yes = "forget", danger = true,
                 onYes = { s.forget(b); forgetting = null }, onNo = { forgetting = null })
+    }
+}
+
+/** Pair a board by its address: a tailnet's 100.x, or any IP or name, and a port. The host key is
+ *  read first and checked by the person; only then is the account's password asked for and sent. */
+@Composable private fun AddressBox(s: Session) {
+    val p = LocalPalette.current
+    var host by rememberSaveable { mutableStateOf("") }
+    var port by rememberSaveable { mutableStateOf("22") }
+    var account by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val a = s.addr
+    LegendBox("add by address") {
+        when (a) {
+            is Session.Addr.Idle, is Session.Addr.Looking -> {
+                Note("For a board this phone cannot find by itself: on another network, or on a tailnet (a 100.x address or a " +
+                     "name ending .ts.net). The board's SSH server has to be on ('sudo ssh server on').")
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Field(host, { host = it }, "100.64.0.7 or a name", modifier = Modifier.weight(1f),
+                          onDone = { s.lookAtAddress(host, port) })
+                    Field(port, { port = it.filter(Char::isDigit).take(5) }, "22", modifier = Modifier.width(76.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                TuiButton("look at the board", kind = Kind.PRIMARY,
+                          enabled = host.isNotBlank() && a is Session.Addr.Idle && s.conn == Session.Conn.OFF) { s.lookAtAddress(host, port) }
+            }
+            is Session.Addr.Seen, is Session.Addr.Pairing -> {
+                val seen = if (a is Session.Addr.Seen) a.seen else (a as Session.Addr.Pairing).seen
+                val working = a is Session.Addr.Pairing
+                Txt("${seen.target.host}:${seen.target.port} answered as an RPCortex board.", bold = true)
+                Spacer(Modifier.height(6.dp))
+                Txt(seen.fingerprint, color = p.accent, size = 12.5.sp)
+                Note("Type 'ssh server fingerprint' on the board. If it shows these same characters, it is the board; " +
+                     "if it does not, cancel. The password goes only to a board that shows this key.")
+                Spacer(Modifier.height(8.dp))
+                Field(account, { account = it }, "account on the board (root, dash...)")
+                Spacer(Modifier.height(6.dp))
+                Field(password, { password = it }, "its password", secret = true,
+                      onDone = { if (!working && account.isNotBlank() && password.isNotEmpty()) { s.pairAtAddress(account, password); password = "" } })
+                Note("Used for this one sign in and not kept. From then on the board connects with this phone's key.")
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TuiButton("pair and connect", kind = Kind.GO, enabled = !working && account.isNotBlank() && password.isNotEmpty()) {
+                        s.pairAtAddress(account, password); password = ""
+                    }
+                    TuiButton("cancel", enabled = !working) { password = ""; s.cancelAddress() }
+                }
+            }
+        }
     }
 }
 

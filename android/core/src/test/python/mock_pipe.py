@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fw_mock import FwMock  # noqa: E402
 
 opts = json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")
+autolink = opts.pop("autolink", False)  # an SSH session whose command is `link`: start it, as the board does
 attrs = opts.pop("_attrs", {})          # set after construction: corrupt_put and the like
 dev = (FwMock if opts.pop("fw", False) else MockDevice)(**opts)
 for k, v in attrs.items():
@@ -33,11 +34,15 @@ stop = threading.Event()
 
 
 def pump_out():
+    skipping = autolink        # the shell's own echo of `link` is not the session's
     while not stop.is_set():
         try:
             data = port.read(4096)
         except OSError:
             break
+        if skipping and data:
+            data = data[data.index(b"\x1e"):] if b"\x1e" in data else b""
+            skipping = not data
         if data:
             out.write(data)
             out.flush()
@@ -45,6 +50,8 @@ def pump_out():
 
 th = threading.Thread(target=pump_out, daemon=True)
 th.start()
+if autolink:
+    port.write(b"link\r")
 while True:
     data = os.read(0, 4096)
     if not data:

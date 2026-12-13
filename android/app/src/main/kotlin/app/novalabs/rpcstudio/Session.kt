@@ -13,6 +13,7 @@ import app.novalabs.rpcstudio.link.Device
 import app.novalabs.rpcstudio.link.DeviceGone
 import app.novalabs.rpcstudio.link.Entry
 import app.novalabs.rpcstudio.link.Paired
+import app.novalabs.rpcstudio.link.PairByAddress
 import app.novalabs.rpcstudio.link.Pairing
 import app.novalabs.rpcstudio.link.PkgCompat
 import app.novalabs.rpcstudio.link.Packages
@@ -399,6 +400,55 @@ class Session(app: Application) : AndroidViewModel(app) {
             post { say("Forgotten, and this phone's key is off ${p.name}.", Kind.OK) }
         } else say("Forgotten here. Its key stays on the board until you remove it there (~/.ssh/authorized_keys), " +
                    "or forget it from its device tab while it is plugged in.")
+    }
+
+    // --- pairing by address (a tailnet's 100.x, or any IP or name, with a port) ---------------------
+
+    /** Where "add by address" is: nothing yet, looking at an address, a host key to check, or pairing. */
+    sealed class Addr {
+        object Idle : Addr()
+        class Looking(val what: String) : Addr()
+        class Seen(val seen: PairByAddress.Seen) : Addr()
+        class Pairing(val seen: PairByAddress.Seen) : Addr()
+    }
+    var addr by mutableStateOf<Addr>(Addr.Idle); private set
+
+    /** Step 1: read the board's SSH host key, nothing more is sent. The person checks it on the board. */
+    fun lookAtAddress(host: String, port: String) {
+        val target = try { PairByAddress.parse(host, port) } catch (e: RpcError) { say(e.message ?: "that is not an address", Kind.WARN); return }
+        addr = Addr.Looking("${target.host}:${target.port}")
+        say("Looking at ${target.host}:${target.port}...")
+        net.execute {
+            try {
+                val seen = PairByAddress.look(target)
+                post { addr = Addr.Seen(seen); say("Check the fingerprint against 'ssh server fingerprint' on the board.") }
+            } catch (e: Exception) {
+                post { addr = Addr.Idle; say(e.message ?: e.toString(), Kind.ERR) }
+            }
+        }
+    }
+
+    fun cancelAddress() { if (addr !is Addr.Pairing) addr = Addr.Idle }
+
+    /** Step 2: sign in once with the account's password, to the board whose key was checked, give it
+     *  this phone's key, and connect with that key. The password is not kept. */
+    fun pairAtAddress(user: String, password: String) {
+        val seen = (addr as? Addr.Seen)?.seen ?: return
+        addr = Addr.Pairing(seen)
+        say("Signing in to ${seen.target.host} as $user...")
+        net.execute {
+            try {
+                val p = PairByAddress.pair(seen.target, user.trim(), password, seen.fingerprint, phoneKey())
+                post {
+                    savePaired(paired.filterNot { it.fingerprint == p.fingerprint && it.user == p.user } + p)
+                    addr = Addr.Idle
+                    say("Paired: ${p.name} at ${p.host}. Connecting with this phone's key...", Kind.OK)
+                    connectWifi(p)
+                }
+            } catch (e: Exception) {
+                post { addr = Addr.Seen(seen); say(e.message ?: e.toString(), Kind.ERR) }
+            }
+        }
     }
 
     fun setAddress(p: Paired, host: String) {

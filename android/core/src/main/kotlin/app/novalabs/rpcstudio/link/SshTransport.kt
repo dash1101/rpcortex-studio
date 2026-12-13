@@ -36,7 +36,7 @@ fun sshFingerprint(keyBlob: ByteArray): String =
     "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(keyBlob))
 
 /** The one host key this board is known by: pinned at pairing, over the USB cable. */
-private class PinnedHost(private val fingerprint: String) : HostKeyRepository {
+internal class PinnedHost(private val fingerprint: String) : HostKeyRepository {
     var seen: String? = null; private set
     override fun check(host: String?, key: ByteArray?): Int {
         if (key == null) return HostKeyRepository.NOT_INCLUDED
@@ -51,17 +51,52 @@ private class PinnedHost(private val fingerprint: String) : HostKeyRepository {
     override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
 }
 
+/** How to sign in over SSH: this app's key (a paired board), or the account's password (pairing a
+ *  board found by address, once). The password is held only as long as the connection takes. */
+sealed class SshAuth {
+    class Key(val key: SshKey) : SshAuth()
+    class Password(val password: String) : SshAuth() {
+        override fun toString() = "Password(...)"      // never shows up in a log or an error
+    }
+}
+
+/** The error text for a failed SSH connect, in words for a person. Never holds a password. */
+internal fun sshFailure(host: String, port: Int, e: JSchException, pin: PinnedHost, fingerprint: String, byPassword: Boolean): RpcError {
+    val m = e.message ?: ""
+    return when {
+        "HostKey has been changed" in m || pin.seen != null && pin.seen != fingerprint -> RpcError(
+            if (byPassword) "The board at $host showed another SSH key (${pin.seen ?: "a different one"}) than the one checked, so " +
+                "the password was not sent. Check the fingerprint on the board again."
+            else "The board at $host is not the one paired: its SSH key is ${pin.seen ?: "different"}. If it was " +
+                "reset or its key renewed, pair it again over USB.")
+        "Auth fail" in m || "Auth cancel" in m -> RpcError(
+            if (byPassword) "The board at $host turned the password away. Check the account and the password (the board waits a " +
+                "little longer after each wrong one); an account with no password cannot sign in over the network."
+            else "The board turned this phone's key away. Pair it again over USB (the key may have been " +
+                "removed from ~/.ssh/authorized_keys).")
+        "timeout" in m.lowercase() || e.cause is java.net.SocketTimeoutException -> RpcError(
+            "Nothing answered at $host:$port. Is the board on the same network, or reachable at that address, with its SSH server on?")
+        e.cause is java.net.ConnectException -> RpcError(
+            "$host refused the connection on port $port: the board's SSH server may be off ('ssh server on'), or the port is another one.")
+        e.cause is java.net.UnknownHostException -> RpcError("$host could not be found on this network.")
+        else -> RpcError("SSH to $host failed: $m")
+    }
+}
+
 /**
  * A board's link mode over SSH (Wi-Fi): `link` run as the session's command, on a board whose
- * firmware allows it (v2.0.700 and later). Signs in with [key] only, and only to the board whose
+ * firmware allows it (v2.0.700 and later). Signs in with [auth] only, and only to the board whose
  * host key has [fingerprint]: anything else on that address is refused before a byte of the link
- * goes to it. Use with [Device.connectLinked], never [Device.connect] (its Ctrl+C would end link
- * mode here).
+ * (or a password) goes to it. Use with [Device.connectLinked], never [Device.connect] (its Ctrl+C
+ * would end link mode here).
  */
 class SshTransport(
-    host: String, port: Int, user: String, key: SshKey, fingerprint: String,
+    host: String, port: Int, user: String, auth: SshAuth, fingerprint: String,
     connectTimeoutMs: Int = 8000,
 ) : Transport {
+    constructor(host: String, port: Int, user: String, key: SshKey, fingerprint: String, connectTimeoutMs: Int = 8000) :
+        this(host, port, user, SshAuth.Key(key), fingerprint, connectTimeoutMs)
+
     override val name = "$user@$host"
     private val session: JSession
     private val chan: ChannelExec
@@ -70,32 +105,19 @@ class SshTransport(
 
     init {
         val jsch = JSch()
-        jsch.addIdentity("rpcortex-studio", key.private, null, null)
         val pin = PinnedHost(fingerprint)
         jsch.hostKeyRepository = pin
+        if (auth is SshAuth.Key) jsch.addIdentity("rpcortex-studio", auth.key.private, null, null)
         session = jsch.getSession(user, host, port)
         session.setConfig("StrictHostKeyChecking", "yes")
-        session.setConfig("PreferredAuthentications", "publickey")
+        session.setConfig("PreferredAuthentications", if (auth is SshAuth.Password) "password" else "publickey")
+        if (auth is SshAuth.Password) session.setPassword(auth.password)
         // What the board has: its host key is ECDSA P-256 only.
         session.setConfig("server_host_key", "ecdsa-sha2-nistp256")
         try {
             session.connect(connectTimeoutMs)
         } catch (e: JSchException) {
-            val m = e.message ?: ""
-            throw when {
-                "HostKey has been changed" in m || pin.seen != null && pin.seen != fingerprint -> RpcError(
-                    "The board at $host is not the one paired: its SSH key is ${pin.seen ?: "different"}. If it was " +
-                    "reset or its key renewed, pair it again over USB.")
-                "Auth fail" in m || "Auth cancel" in m -> RpcError(
-                    "The board turned this phone's key away. Pair it again over USB (the key may have been " +
-                    "removed from ~/.ssh/authorized_keys).")
-                "timeout" in m.lowercase() || e.cause is java.net.SocketTimeoutException -> RpcError(
-                    "Nothing answered at $host:$port. Is the board on the same Wi-Fi, with its SSH server on?")
-                e.cause is java.net.ConnectException -> RpcError(
-                    "$host refused the connection on port $port: the board's SSH server may be off ('ssh server on').")
-                e.cause is java.net.UnknownHostException -> RpcError("$host could not be found on this network.")
-                else -> RpcError("SSH to $host failed: $m")
-            }
+            throw sshFailure(host, port, e, pin, fingerprint, auth is SshAuth.Password)
         }
         chan = session.openChannel("exec") as ChannelExec
         chan.setCommand("link")
@@ -146,11 +168,12 @@ object Pairing {
      * (once), and read the board's SSH host key fingerprint, address and port. The SSH server is
      * switched on if it is off (that needs sudo, which [d] asks for).
      */
-    fun pair(d: Device, key: SshKey): Paired {
+    fun pair(d: Device, key: SshKey, reached: PairByAddress.Target? = null, expectedFingerprint: String? = null): Paired {
         val user = d.hello["user"] ?: throw RpcError("The board did not say which account is signed in.")
-        val wifi = d.exec("wifi status").text
-        val host = Regex("Address:\\s*(\\d+\\.\\d+\\.\\d+\\.\\d+)").find(wifi)?.groupValues?.get(1)
-            ?: throw RpcError("The board is not on Wi-Fi. Join a network on it first ('wifi connect'), then pair.")
+        // Over the network the address is the one it was reached at (a tailnet's 100.x is not what
+        // the board's `wifi status` shows); over the cable it is the board's own.
+        val host = reached?.host ?: (Regex("Address:\\s*(\\d+\\.\\d+\\.\\d+\\.\\d+)").find(d.exec("wifi status").text)?.groupValues?.get(1)
+            ?: throw RpcError("The board is not on Wi-Fi. Join a network on it first ('wifi connect'), then pair."))
 
         var status = d.exec("ssh server status").text
         if (!Regex("Server on").containsMatchIn(status)) {
@@ -158,9 +181,11 @@ object Pairing {
             status = d.exec("ssh server status").text
             if (!Regex("Server on").containsMatchIn(status)) throw RpcError("The board's SSH server did not start: ${status.trim()}")
         }
-        val port = Regex("port (\\d+)").find(status)?.groupValues?.get(1)?.toInt() ?: 22
+        val port = reached?.port ?: Regex("port (\\d+)").find(status)?.groupValues?.get(1)?.toInt() ?: 22
         val fp = Regex("SHA256:[A-Za-z0-9+/]+").find(d.exec("ssh server fingerprint").text)?.value
             ?: throw RpcError("The board did not give its SSH key's fingerprint.")
+        if (expectedFingerprint != null && fp != expectedFingerprint) throw RpcError(
+            "The board says its host key is $fp, not the $expectedFingerprint that was checked. Nothing is kept: look at the board again.")
 
         val dir = "/home/$user/.ssh"
         val file = "$dir/authorized_keys"
