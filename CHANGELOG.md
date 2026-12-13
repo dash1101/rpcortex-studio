@@ -8,6 +8,8 @@
 - The standalone RPC Studio programs have esptool built in, so writing an ESP32 board needs nothing else installed.
 - **Fix access on Linux.** When the desktop app is refused a serial port for lack of permission, it offers to install a udev rule (`/etc/udev/rules.d/60-rpcortex.rules`, `TAG+="uaccess"` for the Raspberry Pi, Espressif and WCH vendor ids) through `pkexec`, so the logged in account can open the boards at once without joining the dialout group or logging out.
 
+- **One window.** Starting the desktop app while it is open brings the open window forward (restored if it was minimized) instead of opening a second one, and a `--theme` it is given the second time is applied to the open one.
+
 ### Improved
 
 - An ESP32-S3 on its own USB port (Espressif's USB serial) is used by `rpc exec` and the rest without `--port` when it is the only board plugged in. A USB serial adapter, which could be anything, is still only used when named.

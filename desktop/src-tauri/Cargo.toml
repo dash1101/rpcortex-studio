@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 # image-png: the window's icon is set from the bundled PNG (lib.rs).
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
+# One window: a second launch focuses the first (lib.rs, run).
+tauri-plugin-single-instance = "2"
 # Without the libudev feature, ports are listed from sysfs on Linux (with their
 # USB vendor and product ids), so building needs no libudev headers.
 serialport = { version = "4", default-features = false }

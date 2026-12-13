@@ -106,6 +106,9 @@ program uses too, `rpc-tui/config.json` in the system's settings folder
 Windows). Orbit's settings for RPCortex Studio change the same file, and a running
 app picks a change up within a few seconds. Started with `--theme <name>` (as Orbit
 does when it opens it in Orbit's theme), it uses that theme until one is chosen.
+There is one window: starting the app while it is already open (from the apps menu or
+from Orbit) brings the open window forward, restored if it was minimized, and a `--theme` given
+the second time changes the theme of the open one.
 In a browser the settings stay in that browser. On Linux the window takes the app's
 id, `app.novalabs.rpcstudio`, as its Wayland app id and X11 class, which is what
 the desktop matches to the apps-menu entry and its icon.

@@ -101,9 +101,16 @@ pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
 
 /// The same, with the settings file `settings` names (the checks use one of their own).
 pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder<tauri::Wry> {
+    assemble(tauri::Builder::default(), wifi, settings)
+}
+
+/// The commands, plugins and state on `b`. The checks use it through builder_at; the
+/// program itself, through run(), starts from a builder that already has the
+/// single-instance plugin, which has to be the first one registered. The checks do not
+/// have it: one run while the app is open would otherwise hand itself to that app and exit.
+fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder<tauri::Wry> {
     name_the_program();
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    b.plugin(tauri_plugin_dialog::init())
         .manage(serial::Ports::default())
         .manage(wifi)
         .manage(settings)
@@ -130,8 +137,25 @@ pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder
         ])
 }
 
+/// A second launch: this window comes forward instead of a second one opening, and a
+/// `--theme` it was given becomes the theme, as if the first launch had had it.
+/// DEVICE-UNCONFIRMED on Wayland: a compositor may refuse to give focus to a window
+/// that did not ask for it (KDE then marks its taskbar entry instead).
+fn launched_again(app: &tauri::AppHandle, argv: Vec<String>, _cwd: String) {
+    app.state::<config::Settings>().launched_again(&argv);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
 pub fn run() {
-    builder()
+    assemble(
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(launched_again)),
+        ssh::Wifi::default(),
+        config::Settings::default(),
+    )
         .setup(|app| {
             if let (Some(w), Ok(icon)) = (app.get_webview_window("main"), tauri::image::Image::from_bytes(WINDOW_ICON)) {
                 let _ = w.set_icon(icon);

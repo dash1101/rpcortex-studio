@@ -139,30 +139,50 @@ pub fn launch_theme(args: &[String]) -> Option<String> {
 /// checks, so they never touch the real one), and the theme it was started with.
 pub struct Settings {
     path: PathBuf,
-    launch_theme: Option<String>,
+    /// Changes when a second launch brings a theme (`take_launch`), so it is behind a lock.
+    launch_theme: std::sync::Mutex<Option<String>>,
     lock: std::sync::Mutex<()>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        Settings { path: config_file(), launch_theme: launch_theme(&args), lock: Default::default() }
+        Settings { path: config_file(), launch_theme: launch_theme(&args).into(), lock: Default::default() }
     }
 }
 
 impl Settings {
     pub fn at(path: PathBuf) -> Settings {
-        Settings { path, launch_theme: None, lock: Default::default() }
+        Settings { path, launch_theme: None.into(), lock: Default::default() }
+    }
+
+    fn launch(&self) -> Option<String> {
+        self.launch_theme.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// A second launch (single instance) passed these arguments to the running app:
+    /// a `--theme` among them is the theme to draw from now on, as it would have been
+    /// on the first launch. Without one, nothing changes.
+    pub fn launched_again(&self, args: &[String]) {
+        if let Some(t) = launch_theme(args) {
+            *self.launch_theme.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
+        }
+    }
+
+    /// The file's stamp, and the launch theme with it: the page asks again every few
+    /// seconds, and a second launch with a new `--theme` has to look like a change.
+    fn stamp(&self) -> String {
+        format!("{}:{}", stamp(&self.path), self.launch().unwrap_or_default())
     }
 
     fn answer(&self, data_dir: String) -> Value {
         let doc = load(&self.path);
         json!({
             "settings": view(&doc),
-            "stamp": stamp(&self.path),
+            "stamp": self.stamp(),
             "path": self.path.display().to_string(),
             "dataDir": data_dir,
-            "launchTheme": self.launch_theme,
+            "launchTheme": self.launch(),
         })
     }
 }
@@ -283,5 +303,25 @@ mod tests {
         assert_eq!(launch_theme(&a(&["--theme", "nope"])), None);
         assert_eq!(launch_theme(&a(&["--theme"])), None);
         assert_eq!(launch_theme(&a(&[])), None);
+    }
+
+    #[test]
+    fn a_second_launch_changes_the_theme_and_the_stamp() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let st = Settings::at(std::env::temp_dir().join("rpc-studio-no-such-settings.json"));
+        let before = st.stamp();
+        assert_eq!(st.launch(), None);
+        // Another launch with no theme (or a bad one) changes nothing.
+        st.launched_again(&a(&["rpc-studio"]));
+        st.launched_again(&a(&["rpc-studio", "--theme", "nope"]));
+        assert_eq!((st.launch(), st.stamp()), (None, before.clone()));
+        // With one: the page sees a different stamp, and the theme.
+        st.launched_again(&a(&["rpc-studio", "--theme", "amber"]));
+        assert_eq!(st.launch(), Some("amber".into()));
+        assert_ne!(st.stamp(), before);
+        assert_eq!(st.answer(String::new())["launchTheme"], json!("amber"));
+        // And a later launch without one keeps it.
+        st.launched_again(&a(&["rpc-studio"]));
+        assert_eq!(st.launch(), Some("amber".into()));
     }
 }

@@ -657,6 +657,8 @@ function nextTheme() {
 // Settings changed elsewhere (Orbit, the terminal program): take them as they are.
 function settingsChanged(next, prev) {
   if (next.settings.theme !== prev.settings.theme) S.launchTheme = null;
+  // A second launch of the app with --theme (Orbit opening it again): that theme wins.
+  if (next.launchTheme && next.launchTheme !== prev.launchTheme) S.launchTheme = next.launchTheme;
   S.kept = next;
   applyLook();
   say("settings changed in Orbit or the terminal program: applied", "ok");
