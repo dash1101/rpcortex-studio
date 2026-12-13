@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import app.novalabs.rpcstudio.link.BoardSettings
 import app.novalabs.rpcstudio.link.Device
 import app.novalabs.rpcstudio.link.DeviceGone
 import app.novalabs.rpcstudio.link.Entry
@@ -309,6 +310,69 @@ class Session(app: Application) : AndroidViewModel(app) {
         val r = Packages.remove(d, name)
         post { say(lastLine(r.text, "removed $name"), Kind.OK) }
         readPackages(d)
+    }
+
+    // --- the board's settings: network, SSH, update channel, and the settings panel's rows ---------------
+
+    var bWifi by mutableStateOf<BoardSettings.Wifi?>(null); private set
+    var bSaved by mutableStateOf<List<BoardSettings.Saved>>(emptyList()); private set
+    var bScan by mutableStateOf<List<BoardSettings.Scanned>?>(null); private set
+    var bNet by mutableStateOf<BoardSettings.Net?>(null); private set
+    var bSsh by mutableStateOf<BoardSettings.Ssh?>(null); private set
+    var bChannel by mutableStateOf<BoardSettings.Channel?>(null); private set
+    var bValues by mutableStateOf<Map<String, String>>(emptyMap()); private set
+
+    private fun <T> tryRead(fn: () -> T): T? = try { fn() } catch (e: app.novalabs.rpcstudio.link.LinkError) { null }
+        catch (e: RpcError) { if (e is DeviceGone) throw e else null }
+
+    /** Everything the settings tab shows, read with the board's own commands. */
+    fun refreshBoard() = job("reading the settings") { d ->
+        val wifi = if (hasWifi(hello)) tryRead { BoardSettings.readWifi(d) } else null
+        val saved = if (wifi != null) tryRead { BoardSettings.saved(d) } ?: emptyList() else emptyList()
+        val net = if (wifi != null) tryRead { BoardSettings.readNet(d) } else null
+        val ssh = if (wifi != null) tryRead { BoardSettings.readSsh(d) } else null
+        val channel = tryRead { BoardSettings.readChannel(d) }
+        val values = tryRead { BoardSettings.readAll(d) } ?: emptyMap()
+        post { bWifi = wifi; bSaved = saved; bNet = net; bSsh = ssh; bChannel = channel; bValues = values }
+    }
+
+    fun scanWifi() = job("looking for networks") { d ->
+        val list = BoardSettings.scan(d)
+        post { bScan = list }
+    }
+
+    /** Run one change, say what the board said, and read the lot again. */
+    private fun change(label: String, fn: (Device) -> String?) = job(label) { d ->
+        val said = fn(d)
+        if (said != null) post { say(said, Kind.OK) }
+        val wifi = if (hasWifi(hello)) tryRead { BoardSettings.readWifi(d) } else null
+        val saved = if (wifi != null) tryRead { BoardSettings.saved(d) } ?: emptyList() else emptyList()
+        val net = if (wifi != null) tryRead { BoardSettings.readNet(d) } else null
+        val ssh = if (wifi != null) tryRead { BoardSettings.readSsh(d) } else null
+        val channel = tryRead { BoardSettings.readChannel(d) }
+        val values = tryRead { BoardSettings.readAll(d) } ?: bValues
+        post { bWifi = wifi; bSaved = saved; bNet = net; bSsh = ssh; bChannel = channel; bValues = values }
+    }
+
+    fun joinWifi(ssid: String) = change("joining $ssid") { d -> BoardSettings.join(d, ssid) }
+    fun forgetWifi(ssid: String) = change("forgetting $ssid") { d -> BoardSettings.forget(d, ssid); "Forgot $ssid." }
+    fun disconnectWifi() = change("disconnecting") { d -> BoardSettings.disconnect(d); "Disconnected from Wi-Fi." }
+    fun useDhcp() = change("setting DHCP") { d -> BoardSettings.setDhcp(d); "Set to DHCP. It takes effect when the board reconnects." }
+    fun useStatic(ip: String, mask: String, gw: String) = change("setting the address") { d ->
+        BoardSettings.setStatic(d, ip, mask, gw); "Static address saved and applied."
+    }
+    fun setDns(a: String, b: String) = change("setting DNS") { d -> BoardSettings.setDns(d, a, b); "DNS set." }
+    fun setSsh(on: Boolean) = change(if (on) "switching SSH on" else "switching SSH off") { d ->
+        BoardSettings.setSsh(d, on); if (on) "SSH server on." else "SSH server off."
+    }
+    fun setSshPort(port: Int) = change("setting the SSH port") { d ->
+        BoardSettings.setSshPort(d, port); "SSH port $port from the next start of the server."
+    }
+    fun setChannel(name: String) = change("setting the update channel") { d ->
+        BoardSettings.setChannel(d, name); "This board follows the $name channel. Nothing is installed by changing it."
+    }
+    fun setRow(row: BoardSettings.Row, value: String) = change("saving ${row.label}") { d ->
+        BoardSettings.write(d, row, value); "${row.label} saved."
     }
 
     // --- firmware -------------------------------------------------------------------------

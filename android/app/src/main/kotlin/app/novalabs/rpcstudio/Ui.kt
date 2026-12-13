@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,14 +62,14 @@ import app.novalabs.rpcstudio.link.Parse
 
 // --- small pieces ----------------------------------------------------------------------------
 
-@Composable private fun Kv(k: String, v: String, vColor: Color = LocalPalette.current.text) {
+@Composable internal fun Kv(k: String, v: String, vColor: Color = LocalPalette.current.text) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Txt(k, Modifier.width(96.dp), color = LocalPalette.current.muted, size = 13.sp)
         Txt(v, color = vColor, size = 13.sp)
     }
 }
 
-@Composable private fun Bar(frac: Float, label: String) {
+@Composable internal fun Bar(frac: Float, label: String) {
     val p = LocalPalette.current
     Column {
         // [██████░░░░] in the theme's colours, as a bar of blocks would draw at a terminal
@@ -79,9 +80,9 @@ import app.novalabs.rpcstudio.link.Parse
     }
 }
 
-@Composable private fun Note(text: String) = Txt(text, color = LocalPalette.current.muted, size = 12.5.sp)
+@Composable internal fun Note(text: String) = Txt(text, color = LocalPalette.current.muted, size = 12.5.sp)
 
-@Composable private fun Field(value: String, onChange: (String) -> Unit, hint: String, secret: Boolean = false,
+@Composable internal fun Field(value: String, onChange: (String) -> Unit, hint: String, secret: Boolean = false,
                               onDone: () -> Unit = {}, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Box(modifier.border(1.dp, p.lineHi).padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -105,7 +106,7 @@ import app.novalabs.rpcstudio.link.Parse
 
 // --- the app ----------------------------------------------------------------------------------
 
-private enum class Tab(val label: String) { DEVICE("device"), FILES("files"), PACKAGES("pkgs"), FIRMWARE("firmware"), RUN("run") }
+private enum class Tab(val label: String) { DEVICE("device"), FILES("files"), PACKAGES("pkgs"), BOARD("system"), FIRMWARE("firmware"), RUN("run") }
 
 @Composable
 fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
@@ -137,6 +138,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
                             Tab.DEVICE -> DeviceScreen(s)
                             Tab.FILES -> FilesScreen(s)
                             Tab.PACKAGES -> PackagesScreen(s)
+                            Tab.BOARD -> BoardScreen(s)
                             Tab.FIRMWARE -> FirmwareScreen(s)
                             Tab.RUN -> RunScreen(s)
                         }
@@ -183,10 +185,10 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
 
 @Composable private fun Tabs(tab: Tab, pick: (Tab) -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (t in Tab.entries) {
             val on = t == tab
-            Box(Modifier.weight(1f).border(1.dp, if (on) p.accent else p.line).clickable { pick(t) }.padding(vertical = 7.dp),
+            Box(Modifier.border(1.dp, if (on) p.accent else p.line).clickable { pick(t) }.padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center) {
                 Txt(t.label, color = if (on) p.accent else p.muted, size = 12.5.sp, maxLines = 1)
             }
@@ -530,7 +532,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
 /** Whether the board has a radio of its own. Not `bridge=1`: since firmware 2.0.747 the
  *  images with Wi-Fi offer the computer's network bridge too, so only the board says it
  *  (a Pico and a Pico 2 have none; older firmware without a board name falls back). */
-private fun hasWifi(h: Map<String, String>): Boolean =
+internal fun hasWifi(h: Map<String, String>): Boolean =
     h["board"]?.let { it !in setOf("pico", "pico2") } ?: (h["bridge"] != "1")
 
 /** On a USB connection: pair this board for Wi-Fi, or say it is paired. */
@@ -810,7 +812,7 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
 
 // --- dialogs ------------------------------------------------------------------------------------
 
-@Composable private fun Confirm(text: String, yes: String, danger: Boolean = false, onYes: () -> Unit, onNo: () -> Unit) {
+@Composable internal fun Confirm(text: String, yes: String, danger: Boolean = false, onYes: () -> Unit, onNo: () -> Unit) {
     val p = LocalPalette.current
     Dialog(onDismissRequest = onNo) {
         Column(Modifier.border(1.dp, if (danger) p.down else p.lineHi).background(p.bg).padding(16.dp),

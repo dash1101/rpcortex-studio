@@ -14,7 +14,7 @@ class FwMock(MockDevice):
         self.wifi = {"radio": True, "link": "connected", "network": "home", "rssi": -52,
                      "address": "192.168.1.42", "gateway": "192.168.1.1", "mask": "255.255.255.0"}
         self.saved = ["home", "office"]
-        self.visible = [("-52", 6, "WPA2", "home"), ("-70", 11, "WPA2", "neighbour"), ("-80", 1, "Open", "cafe")]
+        self.visible = [("-52", 6, "WPA2", "home"), ("-70", 11, "WPA2", "neighbour"), ("-80", 1, "open", "cafe")]
         self.ssh_on = True
         self.ssh_port = 22
         self.channel = ""
