@@ -33,7 +33,19 @@ const WINDOW_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
 /// GNOME and the rest find the apps-menu entry, and with it the icon, for a window.
 /// Left alone, the name is the file's (rpc-studio, or whatever the AppImage is
 /// called), which no entry is named after. Not GTK's own application id, which would
-/// also make it one instance only.
+/// also make it one instance only (the single-instance plugin does that, in run()).
+///
+/// Measured on X11 (a real window under Xvfb, WM_CLASS read with python-xlib): the
+/// instance is `app.novalabs.rpcstudio` and the class `App.novalabs.rpcstudio` (GDK
+/// capitalises the first letter), which linux/main.desktop's StartupWMClass matches
+/// without regard to case. On Wayland GTK 3 sends g_get_prgname() as the xdg-toplevel
+/// app_id (gdk/wayland/gdkwindow-wayland.c, gdk_wayland_window_create_xdg_toplevel),
+/// which is the same string. Wayland has no window icon request, so the icon in a
+/// taskbar comes only from the entry the app_id is matched to.
+/// DEVICE-UNCONFIRMED: how KDE Plasma then pairs it with an entry. The .deb installs
+/// "RPC Studio.desktop" (the bundler names the file after the product), found through
+/// StartupWMClass; Orbit installs app.novalabs.rpcstudio.desktop. An AppImage run
+/// by itself has no entry at all, so Plasma shows a generic icon for it.
 pub fn name_the_program() {
     #[cfg(target_os = "linux")]
     glib::set_prgname(Some(APP_ID));
@@ -168,6 +180,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// The three places that name the app to the desktop must agree: the id the
+    /// window is given (APP_ID), the Tauri identifier, and the entry's StartupWMClass.
+    #[test]
+    fn the_window_class_the_entry_and_the_identifier_agree() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], super::APP_ID);
+        let desktop = include_str!("../linux/main.desktop");
+        assert!(desktop.lines().any(|l| l == format!("StartupWMClass={}", super::APP_ID)), "{desktop}");
+    }
+
     #[test]
     fn the_window_icon_is_a_png_it_can_read() {
         let i = tauri::image::Image::from_bytes(super::WINDOW_ICON).expect("the icon");
