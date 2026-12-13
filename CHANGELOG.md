@@ -7,8 +7,8 @@
 - **`rpc flash latest`**: the board's image from the latest RPCortex release, checked against the release's SHA-256 before anything is written. For an ESP32-S3 that is the whole-flash `.factory.bin`, written at offset 0 with esptool after the board is backed up (its files are kept); for a Pico, the `.uf2` through BOOTSEL as before. The board is worked out from what is plugged in (an ESP32 by its USB port, nothing typed at it), or named with `--board`; `--releases` reads the release from another URL or a folder. `rpc esp flash` with no file does the same for an ESP32.
 - The standalone RPC Studio programs have esptool built in, so writing an ESP32 board needs nothing else installed.
 - **Fix access on Linux.** When the desktop app is refused a serial port for lack of permission, it offers to install a udev rule (`/etc/udev/rules.d/60-rpcortex.rules`, `TAG+="uaccess"` for the Raspberry Pi, Espressif and WCH vendor ids) through `pkexec`, so the logged in account can open the boards at once without joining the dialout group or logging out.
-
 - **One window.** Starting the desktop app while it is open brings the open window forward (restored if it was minimized) instead of opening a second one, and a `--theme` it is given the second time is applied to the open one.
+- **Packages: what is on the board, and an Install picker.** The Packages tab shows what is installed, each with Update and Remove. *Install...* opens a picker over the repository (searchable) or a file. Before anything is downloaded, each package says whether this board can run it, and what it lacks if not: the wrong processor, a newer RPCortex (`minos`), a feature the image was built without (`needs`). A newer version of an installed package that the board cannot take yet is shown as waiting, and a package that another one replaces is named. The rules are the firmware's `pkgcompat.cpp`, ported with its test cases.
 
 ### Improved
 

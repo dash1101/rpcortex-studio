@@ -40,6 +40,9 @@ export function parseIndex(doc, base) {
     // device's buffer is dropped there, so it is here.
     base: String(p.base || "").length > TARGET_MAX ? "" : String(p.base || ""),
     builds: String(p.builds || ""),
+    // What a package needs of the firmware (pkgcompat.js): the oldest RPCortex, the
+    // features it cannot work without; and what installing it retires.
+    minos: String(p.minos || ""), needs: String(p.needs || ""), replaces: String(p.replaces || ""),
   }));
 }
 

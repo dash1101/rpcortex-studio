@@ -98,6 +98,19 @@ with no Wi-Fi is kept up to date the same way.
 
 - **Update all** asks for the password once, first, then updates each package in
   turn. One that fails is reported and the rest still go.
+- **Install...** opens a picker: the repository, searchable, or a `.app` file from
+  this computer. Each package says whether this board can run it, before anything
+  is downloaded, and what it lacks if not (see below); the ones it cannot run are
+  greyed out.
+- **Compatibility** is `js/pkgcompat.js`, the firmware's `os/core/pkgcompat.cpp`
+  ported with the same test cases (`test/pkgcompat.test.js`). The processor is
+  checked first, then the entry's `minos` (the oldest RPCortex it runs on), its
+  `needs` (features the image must have; the board's come from the `Features:` line
+  of `ver`) and its `abi`. A newer version of an installed package that the board
+  cannot take yet is shown as waiting, with the reason. What the board has not said
+  is not guessed: no firmware shows its package API to a host yet, so the `abi` check
+  is left to the device's loader, and a board that lists no features is not checked
+  for `needs`.
 
 Where the index lists several builds of a package (armv6m, armv8m, WebAssembly),
 the one this board runs best is downloaded and checked against its own SHA-256,
@@ -195,6 +208,7 @@ js/version.js      the device's version comparison, and where a device stands ag
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
 js/pkgs.js         the Packages tab: installed against the index, upgrades, then the pane
 js/repo.js         the package index: architecture rules and verification
+js/pkgcompat.js    what a package needs of the firmware (minos, needs, abi), as the board's pkg checks it
 js/fatapp.js       fat packages: reading one, choosing and checking the board's build
 js/serial.js       one Web Serial port shared by the terminal and link mode
 js/terminal.js     xterm.js 5.5.0 from jsDelivr (pinned, with integrity hashes) or the plain fallback

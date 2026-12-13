@@ -174,6 +174,7 @@
           <span class="sp"></span>
           <button id="btn-pkg-list" data-pk>Refresh</button>
           <button class="primary" id="pkg-upgrade-all" data-pk data-off="1">Update all</button>
+          <button class="primary" id="btn-pkg-install" data-pk>Install...</button>
         </div>
         <table class="pkgs">
           <thead><tr><th>Installed</th><th>Version</th><th>Arch, ABI</th><th class="wide">Description</th><th class="acts"><span class="sr">Actions</span></th></tr></thead>
@@ -182,26 +183,6 @@
       </section>
       <ul class="transfers" id="pkg-transfers"></ul>
       <pre class="out" id="pkg-log" hidden></pre>
-      <section class="box"><h2 class="lg">from the repository</h2>
-        <p class="hint">The index and the package are downloaded here, checked against the SHA-256 the index publishes, then sent to the device, so it does not need a network of its own. Packages marked <code>armv8m</code> run only on an RP2350 (Pico 2, Pico 2 W). A package built for a newer ABI than the firmware has is refused by the device: update the firmware first.</p>
-        <div class="row">
-          <input id="repo-url" class="inp grow" spellcheck="false" aria-label="Package index URL">
-          <button id="btn-repo-load" data-pk>Load list</button>
-          <input id="repo-filter" class="inp" placeholder="Filter" aria-label="Filter packages" spellcheck="false">
-        </div>
-        <p class="hint" id="repo-state" aria-live="polite"></p>
-        <table class="pkgs">
-          <thead><tr><th>Package</th><th>Version</th><th>Arch, ABI</th><th class="wide">Description</th><th class="acts"><span class="sr">Install</span></th></tr></thead>
-          <tbody id="repo-rows"></tbody>
-        </table>
-      </section>
-      <section class="box"><h2 class="lg">install a package file</h2>
-        <p class="hint">A <code>.app</code> from this computer. The device does not check which board it was built for, so choose the right one.</p>
-        <div class="row">
-          <input type="file" id="pkg-file" accept=".app" aria-label="Package file">
-          <button class="primary" id="btn-pkg-file" data-pk data-off="1" disabled>Install</button>
-        </div>
-      </section>
     </section>
 
     <!-- Firmware -->
@@ -361,6 +342,34 @@
     <div class="row end">
       <button value="cancel" formnovalidate>Cancel</button>
       <button value="ok" class="primary" id="ask-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pkg-picker" aria-labelledby="pk-title">
+  <form method="dialog">
+    <h2 id="pk-title" class="lg">install a package</h2>
+    <div class="row">
+      <input id="repo-filter" class="inp grow" placeholder="Search the repository" aria-label="Search packages" spellcheck="false" autocomplete="off">
+    </div>
+    <p class="hint" id="repo-state" aria-live="polite"></p>
+    <p class="hint" id="repo-hint"></p>
+    <ul class="pick" id="repo-rows"></ul>
+    <p class="hint">Each package is downloaded here, checked against the SHA-256 the index publishes, then sent to the device, so it does not need a network of its own. A greyed one says what this board lacks.</p>
+    <details class="pk-more">
+      <summary>Another repository, or a file</summary>
+      <div class="row">
+        <input id="repo-url" class="inp grow" spellcheck="false" aria-label="Package index URL">
+        <button type="button" id="btn-repo-load">Load list</button>
+      </div>
+      <p class="hint">A <code>.app</code> from this computer. The device does not check which board it was built for, so choose the right one; a package with several builds sends only the one this board runs.</p>
+      <div class="row">
+        <input type="file" id="pkg-file" accept=".app" aria-label="Package file">
+        <button type="button" class="primary" id="btn-pkg-file" data-off="1" disabled>Install file</button>
+      </div>
+    </details>
+    <div class="row end">
+      <button type="button" id="pkg-picker-close">Close</button>
     </div>
   </form>
 </dialog>

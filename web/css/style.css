@@ -457,6 +457,19 @@ dialog .inp, dialog input:not([type="checkbox"]):not([type="file"]) { width: 100
 #ask input { margin-bottom: 12px; }
 #ask-body { white-space: pre-line; }
 dialog .fields { display: grid; gap: 8px; margin-top: 10px; }
+#pkg-picker { width: min(46rem, calc(100vw - 24px)); }
+.pick { list-style: none; margin: 8px 0; padding: 0; max-height: 46vh; overflow: auto; border: 1px solid var(--line); }
+.pick li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px dashed var(--line); }
+.pick li:last-child { border-bottom: 0; }
+.pick li.empty { color: var(--muted); }
+.pick li.off .pk-main > div:not(.why) { opacity: .55; }
+.pick li.off .why { color: var(--muted); font-size: 12.5px; }
+.pick .pk-main { min-width: 0; }
+.pick .pk-main .sub { display: block; }
+.pick button { flex: none; white-space: nowrap; }
+.pick .tag { margin-left: 6px; }
+.pk-more { margin-top: 8px; }
+.pk-more summary { cursor: pointer; color: var(--muted); }
 .login-error { color: var(--down); border-left: 2px solid var(--down); background: var(--raise); padding: 6px 10px; margin: 8px 0 0; animation: shake .4s both; }
 .port-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
 .port-picker .port-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 7px 10px;

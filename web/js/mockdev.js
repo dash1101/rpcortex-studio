@@ -112,6 +112,9 @@ export class MockDevice {
     // What HELLO and `update` say this firmware is.
     this.os = os;
     this.build = String(build);
+    // What `ver` lists as the image's features (a string, as the firmware prints it);
+    // null is firmware from before the Features line.
+    this.features = "wifi bluetooth ssh tunnel sd peripherals tabs";
     // The update: `manifest` is latest.json as the device would fetch it;
     // `network` is whether Wi-Fi is up (a board without a radio never has it).
     this.radio = BOARD_RADIO[board] !== false;
@@ -494,6 +497,10 @@ export class MockDevice {
         return 0;
       }
       case "update": return this.update(a);
+      case "ver":
+        this.out(`RPCortex ${this.os}  (Vela II)\nCommit: 0000000  (dev)  [C++ native]\nGCC 13.2.1   Platform: ${this.board} (arm)\n`);
+        if (this.features !== null) this.out(`Features: ${this.features}\n`);
+        return 0;
       case "_pkgs":
         this.out("PKGS_BEGIN\n" + `OS:${this.os}:${this.board}\n`);
         for (const k of Object.keys(this.installed).sort()) this.out(`PKG:${k}:${this.installed[k]}\n`);
