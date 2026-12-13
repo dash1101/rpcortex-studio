@@ -15,6 +15,7 @@ fn main() {
             "ssh_open",
             "ssh_open_password",
             "ssh_scan",
+            "ssh_probe",
             "studio_settings",
             "studio_settings_set",
             "ssh_write",

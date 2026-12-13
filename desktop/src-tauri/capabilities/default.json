@@ -16,6 +16,7 @@
     "allow-ssh-open",
     "allow-ssh-open-password",
     "allow-ssh-scan",
+    "allow-ssh-probe",
     "allow-studio-settings",
     "allow-studio-settings-set",
     "allow-ssh-write",

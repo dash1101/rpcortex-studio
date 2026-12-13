@@ -42,6 +42,85 @@ export async function scanBoards(core = tauri()) {
   try { return (await core.invoke("ssh_scan")) || []; } catch (e) { throw new RpcError(String((e && e.message) || e)); }
 }
 
+// --- an address typed by hand ----------------------------------------------------------
+// The same rules as the app's check_target (desktop/src-tauri/src/scan.rs), which
+// checks again: a typo is caught here before anything is sent.
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const LABEL = /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
+/** The default SSH port of a board (`ssh server status` says it when it differs). */
+export const SSH_PORT = 22;
+
+/**
+ * The address and port as typed in two boxes, checked and put in plain form: the
+ * brackets off an IPv6 address, no trailing dot, lower case, and 22 when no port is
+ * typed. Throws an RpcError saying what is wrong. A tailnet address (100.64.0.0/10)
+ * is an ordinary IPv4 one here.
+ */
+export function parseAddress(hostText, portText) {
+  let h = String(hostText == null ? "" : hostText).trim();
+  if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
+  if (!h) throw new RpcError("Type the board's address: an IP address (a tailnet one starts with 100.) or a name.");
+  if (h.includes("://") || h.includes("/") || h.includes("@")) {
+    throw new RpcError("Type the address only, with no account, scheme or path: the account is asked for when pairing.");
+  }
+  const t = String(portText == null ? "" : portText).trim();
+  let port = SSH_PORT;
+  if (t !== "") {
+    port = /^\d{1,6}$/.test(t) ? parseInt(t, 10) : 0;
+    if (port < 1 || port > 65535) throw new RpcError("The port is a number from 1 to 65535 (22 is the board's usual one).");
+  }
+  if (h.includes(":")) {
+    // An IPv6 address, as the URL parser reads one (it knows every form).
+    let v6 = /^[0-9a-f:.]+$/i.test(h);
+    if (v6) { try { new URL(`http://[${h}]/`); } catch (e) { v6 = false; } }
+    if (!v6) throw new RpcError("Type the port in the Port box, not after the address.");
+    return { host: h.toLowerCase(), port };
+  }
+  h = h.replace(/\.$/, "").toLowerCase();
+  if (/^[\d.]+$/.test(h)) {
+    const m = IPV4.exec(h);
+    if (!m || m.slice(1).some((n) => parseInt(n, 10) > 255)) {
+      throw new RpcError(`${h} is not an IP address (four numbers from 0 to 255, like 100.101.102.103).`);
+    }
+    return { host: m.slice(1).map((n) => String(parseInt(n, 10))).join("."), port };
+  }
+  if (!h || h.length > 253 || !h.split(".").every((l) => LABEL.test(l))) {
+    throw new RpcError(`${hostText.trim()} is not an address or a name a computer could look up.`);
+  }
+  return { host: h, port };
+}
+
+/** Whether `host` is a tailnet address (Tailscale's 100.64.0.0/10). */
+export function isTailnetAddress(host) {
+  const m = IPV4.exec(String(host || ""));
+  return !!m && parseInt(m[1], 10) === 100 && parseInt(m[2], 10) >= 64 && parseInt(m[2], 10) <= 127;
+}
+
+/**
+ * Whether a paired board's address follows a network scan. A scan sees a board at
+ * its address on this network and moves its pairing there. A board paired at a name,
+ * a tailnet address or an IPv6 one was put there by hand, and stays: the LAN address
+ * is no good from the other side of the world.
+ */
+export function followsScan(board) {
+  const m = IPV4.exec(String((board && board.host) || ""));
+  return !!m && !isTailnetAddress(board.host);
+}
+
+/**
+ * "Add by address": look at the board at an address typed by hand, the way a scan
+ * looks at each address, and get what a scan gives ({host, port, version,
+ * fingerprint, paired}) for the same pairing. Needs the app: a browser cannot open a
+ * connection to a board's SSH server.
+ */
+export async function probeAddress(hostText, portText, core = tauri()) {
+  const { host, port } = parseAddress(hostText, portText);
+  if (!core) throw new RpcError("Adding a board by its address needs RPC Studio for the desktop: a browser cannot open a connection to it.");
+  try { return await core.invoke("ssh_probe", { host, port }); } catch (e) { throw new RpcError(String((e && e.message) || e)); }
+}
+
 /** "SHA256:pvg0...m60" for a list; the whole one is shown wherever it is checked. */
 export function shortFingerprint(fp) {
   if (!fp) return "";

@@ -160,7 +160,7 @@ The desktop app reaches a Pico W or Pico 2 W on the same network over SSH, the w
 the phone app does, on firmware v2.0.700 or later (LINK.md, "Over SSH", in the
 RPCortex repository).
 
-1. Pair it once, either way:
+1. Pair it once, in one of these ways:
    - **With no cable**: on the Connect tab, **Find boards on this network**. The app
      knocks on port 22 across this computer's own networks (a /24 at most, leaving out
      container and VPN interfaces, the same rules as `rpc devices`) and lists every
@@ -174,7 +174,18 @@ RPCortex repository).
      Wi-Fi**. The board needs to be on Wi-Fi; pairing switches its SSH server on if
      it is off (that needs sudo).
 
-   Either way the board takes this computer's SSH key for the account
+   - **By its address**: when a scan does not reach the board (another network, or a
+     tailnet), type its IP address or name in **Add by address** on the same tab, and
+     the port if it is not 22. A tailnet address (`100.x.y.z`) works, as does a MagicDNS
+     name, since the board's SSH server is reachable on it. The app looks at that one
+     address the way the scan looks at each, with a few seconds to answer, and says
+     which of these it was when it fails: nothing there, the port refused, a service
+     that is not an RPCortex board, or a board that showed no host key. Then it is paired
+     exactly as a scanned board is, with the fingerprint shown to check. A board paired
+     at a name or a tailnet address keeps it: a scan that sees the same board on the
+     local network does not move the pairing to the local address.
+
+   In each case the board takes this computer's SSH key for the account
    (`~/.ssh/authorized_keys`), and the app keeps the board's address, port and SSH
    host key. The board's SSH server needs to be on (`sudo ssh server on`) for it to
    be found.

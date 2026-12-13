@@ -7,6 +7,7 @@ import { test, eq, ok, rejects, sleep, run } from "./harness.js";
 import {
   parseWifiAddress, parseSshStatus, parseFingerprint, parseDeviceId, wifiCapable,
   addKeyLine, removeKeyLine, pairWifi, unpairWifi, SshLine, pairOverNetwork, scanBoards, shortFingerprint,
+  parseAddress, probeAddress, followsScan, isTailnetAddress,
 } from "../js/wifi.js";
 import { MockDevice } from "../js/mockdev.js";
 import { adoptRemoteLink, RpcError } from "../js/link.js";
@@ -321,6 +322,68 @@ test("the scan comes from the app, and a browser says it cannot", async () => {
   ok(/needs RPC Studio for the desktop/.test(e.message), e.message);
   eq(shortFingerprint(FP), "SHA256:pvg060…+m60");
   eq(shortFingerprint(null), "");
+});
+
+test("add by address: what is typed is checked before anything is sent", () => {
+  eq(parseAddress("100.101.102.103", ""), { host: "100.101.102.103", port: 22 }, "the board's usual port when none is typed");
+  eq(parseAddress(" 10.1.1.17 ", "2222"), { host: "10.1.1.17", port: 2222 });
+  eq(parseAddress("Vela.tail1234.ts.net.", "22"), { host: "vela.tail1234.ts.net", port: 22 });
+  eq(parseAddress("[fd7a:115c:a1e0::1]", "22"), { host: "fd7a:115c:a1e0::1", port: 22 });
+  eq(parseAddress("fd7a:115c:a1e0::1", "22").host, "fd7a:115c:a1e0::1");
+  eq(parseAddress("::1", "22").host, "::1");
+  eq(parseAddress("fd7a:115c:a1e0:ab12:4843:cd96:6265:1b2a", "22").host, "fd7a:115c:a1e0:ab12:4843:cd96:6265:1b2a");
+  eq(parseAddress("1.2.3.4", "65535").port, 65535);
+  eq(parseAddress("1.2.3.4", 22).port, 22, "a number as well as text");
+  const bad = (h, p, re) => { try { parseAddress(h, p); } catch (e) { ok(e instanceof RpcError, "an RpcError"); ok(re.test(e.message), `${h}|${p}: ${e.message}`); return; } throw new Error(`took ${h}|${p}`); };
+  bad("", "22", /Type the board's address/);
+  bad("   ", "22", /Type the board's address/);
+  bad("1.2.3.4", "0", /1 to 65535/);
+  bad("1.2.3.4", "65536", /1 to 65535/);
+  bad("1.2.3.4", "-1", /1 to 65535/);
+  bad("1.2.3.4", "22.5", /1 to 65535/);
+  bad("1.2.3.4", "ssh", /1 to 65535/);
+  bad("1.2.3.4", "1e2", /1 to 65535/);
+  bad("300.1.1.1", "22", /not an IP address/);
+  bad("1.2.3", "22", /not an IP address/);
+  bad("1.2.3.4:22", "22", /Port box/);
+  bad("fd7a::1::2", "22", /Port box/);
+  bad("1:2:3", "22", /Port box/);
+  bad("vela:22", "", /Port box/);
+  bad("ssh://1.2.3.4", "22", /address only/);
+  bad("1.2.3.4/24", "22", /address only/);
+  bad("dash@1.2.3.4", "22", /address only/);
+  bad("my board", "22", /not an address or a name/);
+  bad("-vela", "22", /not an address or a name/);
+  bad("vela..net", "22", /not an address or a name/);
+  bad("a".repeat(64), "22", /not an address or a name/);
+});
+
+test("a tailnet address is recognised, and only an address on this network follows a scan", () => {
+  ok(isTailnetAddress("100.64.0.1") && isTailnetAddress("100.101.102.103") && isTailnetAddress("100.127.255.254"));
+  ok(!isTailnetAddress("100.63.255.255") && !isTailnetAddress("100.128.0.1") && !isTailnetAddress("10.1.1.17") && !isTailnetAddress("vela"));
+  ok(followsScan({ host: "10.1.1.17" }), "a board paired on this network moves with its address");
+  ok(followsScan({ host: "192.168.1.9" }));
+  ok(!followsScan({ host: "100.101.102.103" }), "a tailnet address is not moved to the LAN one a scan sees");
+  ok(!followsScan({ host: "vela.tail1234.ts.net" }), "a name is not replaced by a number");
+  ok(!followsScan({ host: "fd7a::1" }));
+});
+
+test("add by address: the app looks, the answer is what a scan gives, a browser says it cannot", async () => {
+  const calls = [];
+  const core = { async invoke(cmd, args) { calls.push([cmd, args]); return { ...FOUND, host: args.host, port: args.port }; } };
+  const f = await probeAddress("100.101.102.103", "", core);
+  eq(calls, [["ssh_probe", { host: "100.101.102.103", port: 22 }]]);
+  eq(f.host, "100.101.102.103");
+  ok(f.fingerprint, "ready for the pairing a scanned board gets");
+  // a typo never reaches the app
+  await rejects(probeAddress("1.2.3.4", "99999", core), RpcError);
+  eq(calls.length, 1);
+  // the app's reason is shown as it is
+  const refused = { async invoke() { throw "10.1.1.9 refused the connection on port 22: the board's SSH server may be off"; } };
+  const e = await rejects(probeAddress("10.1.1.9", "22", refused), RpcError);
+  ok(/refused the connection/.test(e.message), e.message);
+  const e2 = await rejects(probeAddress("10.1.1.9", "22", null), RpcError);
+  ok(/needs RPC Studio for the desktop/.test(e2.message), e2.message);
 });
 
 run();

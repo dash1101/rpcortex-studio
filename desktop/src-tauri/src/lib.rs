@@ -143,6 +143,7 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
             ssh::ssh_open,
             ssh::ssh_open_password,
             scan::ssh_scan,
+            scan::ssh_probe,
             config::studio_settings,
             config::studio_settings_set,
             ssh::ssh_write,

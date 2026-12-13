@@ -12,7 +12,7 @@ import { PERMISSION, FIX_ACCESS, openFailureText } from "./porterror.js";
 import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
 import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, wifiCapable, pairWifi, unpairWifi, parseFingerprint,
-  scanBoards, pairOverNetwork, shortFingerprint } from "./wifi.js";
+  scanBoards, pairOverNetwork, shortFingerprint, probeAddress, parseAddress, followsScan } from "./wifi.js";
 import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard, pickPort } from "./settings.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
@@ -1218,7 +1218,9 @@ async function findBoards() {
   say("looking for boards on this network");
   const t0 = Date.now();
   try {
-    S.found = await scanBoards();
+    const scanned = await scanBoards();
+    // Boards added by their address stay in the list when the scan does not see them.
+    S.found = [...scanned, ...S.found.filter((x) => x.manual && !scanned.some((f) => f.host === x.host && f.port === x.port))];
   } catch (e) {
     st.textContent = explain(e);
     st.classList.remove("busy");
@@ -1228,17 +1230,19 @@ async function findBoards() {
   st.classList.remove("busy");
   btn.disabled = false;
   btn.textContent = "Look again";
-  const n = S.found.filter((f) => !f.busy).length;
+  const n = S.found.filter((f) => !f.busy && !f.manual).length;
   st.textContent = `${n === 0 ? "No board" : n === 1 ? "One board" : n + " boards"} found in ${((Date.now() - t0) / 1000).toFixed(1)} s.`;
   say(st.textContent.toLowerCase(), n ? "ok" : "");
   renderFound();
   // A paired board found at a new address: its pairing follows it.
   for (const f of S.found) for (const p of f.paired || []) {
-    if (p.host !== f.host) { await wifiRemember({ ...p, host: f.host, port: f.port }); toast(`${p.name} is at ${f.host} now; its pairing follows it.`); }
+    if (p.host !== f.host && followsScan(p)) { await wifiRemember({ ...p, host: f.host, port: f.port }); toast(`${p.name} is at ${f.host} now; its pairing follows it.`); }
   }
   renderWifi();
   list.focus && list.querySelector("button") && list.querySelector("button").focus();
 }
+
+const shown = (f) => (f.port && f.port !== 22 ? `${f.host}:${f.port}` : f.host);
 
 function renderFound() {
   const list = $("#scan-list");
@@ -1249,7 +1253,7 @@ function renderFound() {
   }
   for (const f of S.found) {
     if (f.busy) {
-      list.append(el("li", {}, el("span", { class: "ip" }, f.host),
+      list.append(el("li", {}, el("span", { class: "ip" }, shown(f)),
         el("span", { class: "what" }, "took the connection and closed it at once: a board with both its SSH sessions in use does that. Look again in a moment."), el("span")));
       continue;
     }
@@ -1264,8 +1268,41 @@ function renderFound() {
     go.append(el("button", { class: paired.length ? "" : "primary", disabled: !f.fingerprint,
       title: f.fingerprint ? "" : "Its host key was not seen: look again", onclick: () => pairFound(f).catch(fail) },
       paired.length ? "Pair another account" : "Pair"));
-    list.append(el("li", {}, el("span", { class: "ip" }, f.host), what, go));
+    list.append(el("li", {}, el("span", { class: "ip" }, shown(f)), what, go));
   }
+}
+
+// "Add by address": a board a scan does not reach (another network, a tailnet). It is
+// looked at the way a scanned one is, and handed to the same pairing; a board already
+// paired is offered its Connect button instead.
+async function addByAddress(e) {
+  e.preventDefault();
+  const btn = $("#btn-addr"), err = $("#addr-error"), st = $("#addr-status");
+  err.hidden = true;
+  let f;
+  btn.disabled = true;
+  st.classList.add("busy");
+  try {
+    const t = parseAddress($("#addr-host").value, $("#addr-port").value);
+    st.textContent = `Looking at ${t.host}:${t.port}...`;
+    say(`looking at ${t.host}:${t.port}`);
+    f = await probeAddress($("#addr-host").value, $("#addr-port").value);
+  } catch (e2) {
+    err.textContent = explain(e2);
+    err.hidden = false;
+    st.textContent = "";
+    return;
+  } finally {
+    btn.disabled = false;
+    st.classList.remove("busy");
+  }
+  f = { ...f, manual: true };
+  S.found = [f, ...S.found.filter((x) => !(x.host === f.host && x.port === f.port))];
+  renderFound();
+  const paired = f.paired || [];
+  st.textContent = `${shown(f)} is an RPCortex board.` + (paired.length ? ` This computer is paired with it as ${paired.map((p) => p.user).join(", ")}.` : "");
+  say(st.textContent.toLowerCase(), "ok");
+  if (!paired.length) await pairFound(f).catch(fail);
 }
 
 // Pair a board found on the network: show its host key for the person to check
@@ -1274,7 +1311,7 @@ function renderFound() {
 function pairFound(f) {
   const d = $("#netpair"), form = $("#np-form"), user = $("#np-user"), pass = $("#np-pass");
   const err = $("#np-error"), st = $("#np-status"), ok = $("#np-ok");
-  $("#np-host").textContent = f.host;
+  $("#np-host").textContent = shown(f);
   $("#np-fp").textContent = f.fingerprint;
   err.hidden = true;
   st.textContent = "";
@@ -1397,6 +1434,7 @@ async function start() {
   });
   for (const b of document.querySelectorAll("#keys [data-key]")) b.addEventListener("click", () => doKey(b.dataset.key));
   $("#btn-scan").addEventListener("click", () => findBoards().catch(fail));
+  $("#addr-form").addEventListener("submit", (e) => addByAddress(e).catch(fail));
 
   // What the Firmware and Packages panes borrow from the page.
   const ctx = {

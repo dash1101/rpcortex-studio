@@ -81,6 +81,15 @@
             <span class="hint scan-status" id="scan-status" aria-live="polite"></span>
           </div>
           <ul class="found" id="scan-list" aria-label="Boards found on this network"></ul>
+          <h3 class="sub-h">Add by address</h3>
+          <p class="hint">A board that a scan does not find: on another network, or on a tailnet. Type its IP address (a tailnet one starts with <code>100.</code>) or its name, and the port if it is not 22. It is looked at the same way, then paired the same way, and remembered after.</p>
+          <form class="row addr" id="addr-form" autocomplete="off" novalidate>
+            <label>Address <input id="addr-host" class="inp" spellcheck="false" autocapitalize="off" placeholder="100.101.102.103" aria-describedby="addr-error"></label>
+            <label>Port <input id="addr-port" class="inp" inputmode="numeric" spellcheck="false" maxlength="5" placeholder="22" aria-describedby="addr-error"></label>
+            <button class="primary" type="submit" id="btn-addr">Look</button>
+          </form>
+          <p class="login-error" id="addr-error" role="alert" hidden></p>
+          <p class="hint scan-status" id="addr-status" aria-live="polite"></p>
           <h3 class="sub-h">Paired with this computer</h3>
           <ul class="ble-list wifi-list" id="wifi-list"></ul>
         </div>

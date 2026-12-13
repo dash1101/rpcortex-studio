@@ -409,6 +409,10 @@ td .sub { margin-top: 1px; }
                      animation: beat 2.4s ease-in-out infinite; }
 .found .what { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
 .found .what b { color: var(--text); font-weight: 400; }
+.addr { align-items: flex-end; margin-top: 4px; }
+.addr label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12.5px; }
+.addr label:first-child { flex: 1 1 14rem; }
+.addr label:nth-child(2) { width: 6rem; }
 .found .go { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
 .found li.empty { display: block; color: var(--muted); font-size: 12.5px; }
 .fp code { font-size: 13px; display: inline-block; padding: 4px 8px; color: var(--accent); border-color: var(--accent); word-break: break-all;

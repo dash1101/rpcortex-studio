@@ -244,9 +244,31 @@ where
     fp
 }
 
-/// One address: Some(board) when an RPCortex SSH server answers there.
-pub async fn probe(addr: SocketAddr) -> Option<Found> {
-    let mut s = tokio::time::timeout(CONNECT_WAIT, TcpStream::connect(addr)).await.ok()?.ok()?;
+/// Why an address was not taken for a board. A scan drops these (a /24 of other
+/// hosts is not news); an address typed by hand says which one it was.
+#[derive(Debug, PartialEq)]
+pub enum Miss {
+    /// Something is there and refused the connection (no SSH server on that port).
+    Refused,
+    /// Nothing answered in time.
+    TimedOut,
+    /// The system said no route, no network, or the like.
+    Unreachable(String),
+    /// It took the connection and said nothing.
+    Silent,
+    /// It spoke, and is not an RPCortex SSH server: the first line it sent.
+    NotBoard(String),
+}
+
+/// One address, given `connect_wait` to be accepted and `greeting_wait` to say what
+/// it is: the board, or why not. Sends nothing to a host that is not a board.
+pub async fn look(addr: SocketAddr, connect_wait: Duration, greeting_wait: Duration) -> Result<Found, Miss> {
+    let mut s = match tokio::time::timeout(connect_wait, TcpStream::connect(addr)).await {
+        Err(_) => return Err(Miss::TimedOut),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Err(Miss::Refused),
+        Ok(Err(e)) => return Err(Miss::Unreachable(e.to_string())),
+        Ok(Ok(s)) => s,
+    };
     let mut buf = Vec::with_capacity(256);
     // Some(true): the greeting is in; Some(false): closed at once with nothing said.
     let read = async {
@@ -261,13 +283,115 @@ pub async fn probe(addr: SocketAddr) -> Option<Found> {
         Some(true)
     };
     let host = addr.ip().to_string();
-    match tokio::time::timeout(GREETING_WAIT, read).await.ok()?? {
-        false => return Some(Found { host, port: addr.port(), version: String::new(), busy: true, fingerprint: None }),
-        true => {}
+    match tokio::time::timeout(greeting_wait, read).await {
+        Err(_) | Ok(None) => return Err(if buf.is_empty() { Miss::Silent } else { Miss::NotBoard(first_line(&buf)) }),
+        Ok(Some(false)) => return Ok(Found { host, port: addr.port(), version: String::new(), busy: true, fingerprint: None }),
+        Ok(Some(true)) => {}
     }
-    let version = parse_greeting(&buf)?;
+    let Some(version) = parse_greeting(&buf) else { return Err(Miss::NotBoard(first_line(&buf))) };
     let fingerprint = fingerprint(buf, s).await;
-    Some(Found { host, port: addr.port(), version, busy: false, fingerprint })
+    Ok(Found { host, port: addr.port(), version, busy: false, fingerprint })
+}
+
+/// What a host sent first, as one printable line (for saying what it was instead).
+fn first_line(buf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(buf);
+    let line = text.split(['\r', '\n']).find(|l| !l.trim().is_empty()).unwrap_or("");
+    line.chars().filter(|c| !c.is_control()).take(60).collect()
+}
+
+/// One address of a scan: Some(board) when an RPCortex SSH server answers there.
+pub async fn probe(addr: SocketAddr) -> Option<Found> {
+    look(addr, CONNECT_WAIT, GREETING_WAIT).await.ok()
+}
+
+// --- an address typed by hand (a tailnet 100.x address, a name, any IP) ---------------
+
+/// A tailnet path may be relayed, and a Pico's tunnel is slower to answer than a
+/// room's Wi-Fi: a typed address is given longer than a scan gives each of 250.
+/// DEVICE-UNCONFIRMED over a real tailnet; the waits are generous on purpose.
+pub const TYPED_CONNECT_WAIT: Duration = Duration::from_secs(5);
+pub const TYPED_GREETING_WAIT: Duration = Duration::from_secs(4);
+/// Looking a name up.
+const LOOKUP_WAIT: Duration = Duration::from_secs(5);
+/// Addresses a name may have that are tried, one after the other.
+const TRY_MAX: usize = 4;
+
+/// The address and port a person typed, checked and put in its plain form (brackets
+/// off an IPv6 address, no trailing dot, lower case), or what is wrong with it.
+/// Nothing here rejects a tailnet address (100.64.0.0/10): it is just an IPv4 one.
+pub fn check_target(host: &str, port: u32) -> Result<(String, u16), String> {
+    let h = host.trim();
+    let h = h.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(h);
+    if h.is_empty() {
+        return Err("Type the board's address: an IP address (a tailnet one starts with 100.) or a name.".into());
+    }
+    if h.contains("://") || h.contains('/') || h.contains('@') {
+        return Err("Type the address only, with no account, scheme or path: the account is asked for when pairing.".into());
+    }
+    if port == 0 || port > 65535 {
+        return Err("The port is a number from 1 to 65535 (22 is the board's usual one).".into());
+    }
+    let port = port as u16;
+    if h.contains(':') {
+        return match h.parse::<std::net::Ipv6Addr>() {
+            Ok(a) => Ok((a.to_string(), port)),
+            Err(_) => Err("Type the port in the Port box, not after the address.".into()),
+        };
+    }
+    let h = h.strip_suffix('.').unwrap_or(h).to_ascii_lowercase();
+    // Digits and dots only is meant as an IPv4 address, and has to be one.
+    if !h.is_empty() && h.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+        return h.parse::<Ipv4Addr>().map(|a| (a.to_string(), port)).map_err(|_| format!("{h} is not an IP address (four numbers from 0 to 255, like 100.101.102.103)."));
+    }
+    let label_ok = |l: &str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-')
+        && l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+    if h.is_empty() || h.len() > 253 || !h.split('.').all(label_ok) {
+        return Err(format!("{host} is not an address or a name a computer could look up."));
+    }
+    Ok((h, port))
+}
+
+/// The sentence for a miss on `host:port`.
+pub fn miss_message(host: &str, port: u16, m: &Miss) -> String {
+    match m {
+        Miss::Refused => format!(
+            "{host} refused the connection on port {port}: the board's SSH server may be off ('sudo ssh server on'), or it listens on another port."),
+        Miss::TimedOut => format!(
+            "Nothing answered at {host}:{port}. Check the address, that the board is on, and that this computer can reach it \
+             (for a tailnet address: that Tailscale is connected here, and the board's tailnet package is up)."),
+        Miss::Unreachable(why) => format!("Could not reach {host}:{port} ({why})."),
+        Miss::Silent => format!("{host}:{port} accepted the connection but did not say what it is, so it is not offered for pairing. Is that the board's SSH port?"),
+        Miss::NotBoard(said) if said.starts_with("SSH-") => format!("{host}:{port} is an SSH server, but not an RPCortex board (it said \"{said}\")."),
+        Miss::NotBoard(said) => format!("{host}:{port} answered, but it is not an RPCortex board (it said \"{said}\"). Is that the board's SSH port?"),
+    }
+}
+
+/// The board at an address typed by hand, with its host key, ready to pair; or the
+/// reason it cannot be. Resolves a name (MagicDNS included) through the system.
+pub async fn probe_address(host: &str, port: u32) -> Result<Found, String> {
+    let (host, port) = check_target(host, port)?;
+    let addrs: Vec<SocketAddr> = match tokio::time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((host.as_str(), port))).await {
+        Ok(Ok(it)) => it.collect(),
+        _ => vec![],
+    };
+    if addrs.is_empty() {
+        return Err(format!("Could not find {host}: no address for that name here. Check the spelling, or type its IP address."));
+    }
+    // IPv4 first: a board's SSH server is reached that way almost always.
+    let mut addrs = addrs;
+    addrs.sort_by_key(|a| a.is_ipv6());
+    let mut last = Miss::TimedOut;
+    for addr in addrs.into_iter().take(TRY_MAX) {
+        match look(addr, TYPED_CONNECT_WAIT, TYPED_GREETING_WAIT).await {
+            Ok(f) if f.busy => return Err(format!("{host}:{port} took the connection and closed it at once: a board with both its SSH sessions in use does that. Try again in a moment.")),
+            Ok(f) if f.fingerprint.is_none() => return Err(format!("{host}:{port} answered as an RPCortex board, but its SSH host key was not seen, so there is nothing to check it against. Try again.")),
+            // The address as typed is what is kept: a name keeps working when the address behind it changes.
+            Ok(f) => return Ok(Found { host: host.clone(), ..f }),
+            Err(m) => last = m,
+        }
+    }
+    Err(miss_message(&host, port, &last))
 }
 
 /// Try every address at once, AT_ONCE at a time; the boards found, by address.
@@ -316,6 +440,17 @@ pub async fn ssh_scan(app: tauri::AppHandle, wifi: tauri::State<'_, crate::ssh::
             Seen { found: f, paired: p }
         })
         .collect())
+}
+
+/// "Add by address": the board at an address typed by hand (a tailnet 100.x address,
+/// a name, any IP), looked at the way a scan looks at each address, and which of
+/// this computer's pairings it matches. The page hands it to the same pairing.
+#[tauri::command]
+pub async fn ssh_probe(app: tauri::AppHandle, wifi: tauri::State<'_, crate::ssh::Wifi>, host: String, port: u32) -> Result<Seen, String> {
+    let found = probe_address(&host, port).await?;
+    let paired = wifi.boards_for(&app);
+    let p = paired.iter().filter(|b| found.fingerprint.as_deref() == Some(b.fingerprint.as_str())).cloned().collect();
+    Ok(Seen { found, paired: p })
 }
 
 #[cfg(test)]
@@ -488,6 +623,88 @@ mod tests {
         assert!(!d.ran.exists(), "nothing ran");
         let log = std::fs::read_to_string(d.dir.join("log")).unwrap_or_default();
         assert!(!log.contains("Accepted") && !log.contains("Failed publickey"), "{log}");
+    }
+
+    // --- an address typed by hand ---------------------------------------------------
+
+    #[test]
+    fn a_typed_address_is_checked() {
+        let ok = |h: &str, p: u32| check_target(h, p).unwrap();
+        assert_eq!(ok("10.1.1.17", 22), ("10.1.1.17".into(), 22));
+        // a tailnet address is an address like any other
+        assert_eq!(ok("100.101.102.103", 22), ("100.101.102.103".into(), 22));
+        assert_eq!(ok("  100.64.0.1 ", 2222), ("100.64.0.1".into(), 2222));
+        assert_eq!(ok("vela.tail1234.ts.net", 22).0, "vela.tail1234.ts.net");
+        assert_eq!(ok("vela", 22).0, "vela");
+        assert_eq!(ok("Vela.Local.", 22).0, "vela.local", "case and a trailing dot do not matter");
+        assert_eq!(ok("fd7a:115c:a1e0::1", 22).0, "fd7a:115c:a1e0::1");
+        assert_eq!(ok("[fd7a:115c:a1e0::1]", 22).0, "fd7a:115c:a1e0::1", "brackets are taken off");
+        assert_eq!(ok("1.2.3.4", 65535).1, 65535);
+        let bad = |h: &str, p: u32| check_target(h, p).unwrap_err();
+        assert!(bad("", 22).contains("address"));
+        assert!(bad("   ", 22).contains("address"));
+        assert!(bad("1.2.3.4", 0).contains("1 to 65535"));
+        assert!(bad("1.2.3.4", 65536).contains("1 to 65535"));
+        assert!(bad("1.2.3.4", 99999).contains("1 to 65535"));
+        assert!(bad("300.1.1.1", 22).contains("not an IP address"), "{}", bad("300.1.1.1", 22));
+        assert!(bad("1.2.3", 22).contains("not an IP address"));
+        assert!(bad("1.2.3.4:22", 22).contains("Port box"));
+        assert!(bad("vela:22", 22).contains("Port box"));
+        assert!(bad("ssh://1.2.3.4", 22).contains("address only"));
+        assert!(bad("1.2.3.4/24", 22).contains("address only"));
+        assert!(bad("dash@1.2.3.4", 22).contains("address only"));
+        assert!(bad("my board", 22).contains("not an address"));
+        assert!(bad("-vela", 22).contains("not an address"));
+        assert!(bad("vela..net", 22).contains("not an address"));
+        assert!(bad(&"a".repeat(64), 22).contains("not an address"));
+        assert!(bad("vela;rm", 22).contains("not an address"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn why_a_typed_address_is_not_a_board() {
+        // refused: nothing listens
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let e = probe_address("127.0.0.1", port as u32).await.unwrap_err();
+        assert!(e.contains("refused") && e.contains("ssh server on"), "{e}");
+        // an SSH server that is not a board's, and a service that is not SSH at all
+        let (addr, task) = fake(b"SSH-2.0-OpenSSH_9.6\r\n").await;
+        let e = probe_address("127.0.0.1", addr.port() as u32).await.unwrap_err();
+        assert!(e.contains("not an RPCortex board") && e.contains("OpenSSH_9.6"), "{e}");
+        assert!(task.await.unwrap().is_empty(), "something was sent to a host that is not a board");
+        let (addr, _t) = fake(b"220 mail ESMTP\r\n").await;
+        let e = probe_address("127.0.0.1", addr.port() as u32).await.unwrap_err();
+        assert!(e.contains("not an RPCortex board") && e.contains("220 mail"), "{e}");
+        // a name that does not exist
+        let e = probe_address("no-such-board.invalid", 22).await.unwrap_err();
+        assert!(e.contains("no-such-board.invalid") && e.contains("find"), "{e}");
+        // an address that is not one
+        assert!(probe_address("1.2.3.4", 0).await.unwrap_err().contains("1 to 65535"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_silent_typed_address_and_a_busy_board() {
+        // accepts and never speaks
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let _keep = tokio::spawn(async move { let c = l.accept().await; tokio::time::sleep(Duration::from_secs(20)).await; drop(c); });
+        let t = std::time::Instant::now();
+        let e = probe_address("127.0.0.1", addr.port() as u32).await.unwrap_err();
+        assert!(e.contains("did not say what it is"), "{e}");
+        assert!(t.elapsed() < TYPED_GREETING_WAIT + Duration::from_secs(2));
+        // closes at once: both sessions in use
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { let (c, _) = l.accept().await.unwrap(); drop(c); });
+        let e = probe_address("127.0.0.1", addr.port() as u32).await.unwrap_err();
+        assert!(e.contains("closed it at once"), "{e}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_typed_board_that_shows_no_key_is_not_offered_for_pairing() {
+        // says it is a board, then nothing: pairing needs a key to check, so this is an error here
+        let (addr, _t) = fake(b"SSH-2.0-RPCortex_2\r\n").await;
+        let e = probe_address("127.0.0.1", addr.port() as u32).await.unwrap_err();
+        assert!(e.contains("host key") && e.contains("again"), "{e}");
     }
 
     /// This computer's real networks: prints every board that answers.
