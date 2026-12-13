@@ -73,8 +73,16 @@ in both places. The app also reaches a board over Wi-Fi, which a browser cannot
 `rpcortex-studio-desktop-linux-x64.deb` and `.AppImage`,
 `rpcortex-studio-desktop-windows-x64-setup.exe` and `rpcortex-studio-desktop-macos-arm64.dmg`.
 They are not signed with a platform certificate yet, so Windows and macOS ask once
-before the first run. On Linux the account needs to be in the `dialout` group (or
-`uucp`, by distribution) to open a serial port, as with any serial program.
+before the first run. On Linux the account needs to be allowed to open a serial port, as with any serial
+program. Either it is in the `dialout` group (or `uucp`, by distribution), or the app's
+**Fix access** button does it: when a port is refused for lack of permission, the app says so
+(and does not blame another program) and offers to write a udev rule,
+`/etc/udev/rules.d/60-rpcortex.rules`, that gives the logged in account the boards
+made by Raspberry Pi (`2e8a`, RPCortex and BOOTSEL), Espressif (`303a`) and WCH (`1a86`, the
+CH343 chip on ESP32-S3 boards) at once, with no logging out. It asks for the password through
+the system's own window (`pkexec`) and runs nothing else as root. Deleting the file undoes it.
+On Windows no such setup exists: a COM port opens without it (the one exception is the
+CH343 driver on an older Windows, for an ESP32-S3 board's second port).
 
 What the page is allowed is kept small. It can call the serial commands (list ports,
 open one, write, set DTR and RTS, close), the Wi-Fi ones (this computer's public

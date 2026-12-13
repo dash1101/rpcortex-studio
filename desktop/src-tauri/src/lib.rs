@@ -10,6 +10,7 @@
 //! RPCortex release files, nothing more: the SSH connections are made here, not by
 //! the page.
 
+pub mod access;
 pub mod config;
 pub mod scan;
 pub mod serial;
@@ -125,6 +126,7 @@ pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder
             ssh::ssh_write,
             ssh::ssh_close,
             save_file,
+            access::fix_serial_access,
         ])
 }
 

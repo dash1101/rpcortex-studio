@@ -6,7 +6,7 @@ import { adoptRemoteLink,
 } from "./link.js";
 import { linkArch, packagesPane } from "./pkgs.js";
 import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
-import { tauriPresent, tauriSerial } from "./tauriserial.js";
+import { tauriPresent, tauriSerial, fixSerialAccess } from "./tauriserial.js";
 import { PERMISSION, FIX_ACCESS, openFailureText } from "./porterror.js";
 import { BleLine, BLE_SERVICE } from "./bleline.js";
 import { saveCred, listCreds, forgetCred } from "./blestore.js";
@@ -110,9 +110,22 @@ function showError(pane, e) {
   box.scrollIntoView({ block: "nearest" });
 }
 
+// A port this account may not open, on Linux in the desktop app: offer the udev rule
+// that fixes it, asked for through the system's password window. The Connect tab has
+// no error line of its own, so this is a question in a dialog, with the reason in it.
+async function offerFixAccess(e) {
+  const yes = await ask({ title: "Serial access", body: explain(e), ok: "Fix access" });
+  if (!yes) return;
+  try { toast(await fixSerialAccess()); } catch (err) { toast(explain(err), true); }
+}
+
 function clearError(pane) { const box = $(`#${pane}-error`); if (box) box.hidden = true; }
 
-function fail(e) { console.error(e); showError(S.pane, e); }
+function fail(e) {
+  console.error(e);
+  if (e && e.fix === FIX_ACCESS && tauriPresent() && onLinux()) { offerFixAccess(e); return; }
+  showError(S.pane, e);
+}
 
 // A question in a dialog. Resolves to the typed text (or true), or null.
 function ask({ title, body = "", input = null, ok = "OK", danger = false, secret = false }) {
@@ -337,7 +350,7 @@ function onLinux() {
 function openError(e) {
   const n = e && e.name;
   if (n === PERMISSION) {
-    const err = new RpcError(openFailureText(n, { linux: onLinux() }));
+    const err = new RpcError(openFailureText(n, { linux: onLinux(), canFix: tauriPresent() }));
     err.fix = FIX_ACCESS;
     return err;
   }

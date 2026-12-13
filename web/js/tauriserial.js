@@ -15,6 +15,13 @@ export function tauriPresent() {
 
 const core = () => window.__TAURI__.core;
 
+// Linux: install the udev rule that lets the logged in account open the boards'
+// serial ports, through the system's password window (desktop/src-tauri/src/access.rs).
+// Resolves to a line to show; rejects with what went wrong.
+export async function fixSerialAccess() {
+  return core().invoke("fix_serial_access");
+}
+
 function notFound(msg) { return new DOMException(msg, "NotFoundError"); }
 
 class TauriPort {

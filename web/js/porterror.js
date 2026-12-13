@@ -36,11 +36,10 @@ export const FIX_ACCESS = "serial-access";
 export function openFailureText(name, { linux = false, canFix = false } = {}) {
   if (name === PERMISSION) {
     if (!linux) return "This account is not allowed to open the serial port. Check the port's permissions, then choose the device again.";
-    return "This account is not allowed to open the serial port, because it is not in the dialout group "
-      + "(uucp on some distributions)."
-      + (canFix ? " Fix access lets the logged in account use RPCortex boards at once, with no logging out. "
-                : " ")
-      + "Or add the account to that group and log in again.";
+    const why = "This account is not allowed to open the serial port, because it is not in the dialout group (uucp on some distributions).";
+    return canFix
+      ? why + " Fix access lets the logged in account use RPCortex boards at once, with no logging out. Or add the account to that group and log in again."
+      : why + " Add it to that group and log in again.";
   }
   if (name === "NetworkError") return "Another program has this port open: a terminal, Thonny, rpc term, or this page in another tab. Close it there, then choose the device again.";
   return null;
