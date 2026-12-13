@@ -14,7 +14,12 @@ import app.novalabs.rpcstudio.link.DeviceGone
 import app.novalabs.rpcstudio.link.Entry
 import app.novalabs.rpcstudio.link.Paired
 import app.novalabs.rpcstudio.link.Pairing
+import app.novalabs.rpcstudio.link.PkgCompat
+import app.novalabs.rpcstudio.link.Packages
 import app.novalabs.rpcstudio.link.Parse
+import app.novalabs.rpcstudio.link.Repo
+import app.novalabs.rpcstudio.link.RepoEntry
+import app.novalabs.rpcstudio.link.FatApp
 import app.novalabs.rpcstudio.link.SshKey
 import app.novalabs.rpcstudio.link.SshTransport
 import app.novalabs.rpcstudio.link.RpcError
@@ -36,8 +41,6 @@ class Session(app: Application) : AndroidViewModel(app) {
     enum class Conn { OFF, CONNECTING, ON }
     enum class Kind { INFO, OK, WARN, ERR }
     class SudoAsk(val who: String, val attempt: Int, val answer: CompletableFuture<String?>)
-    data class RepoPkg(val name: String, val ver: String, val desc: String, val arch: String,
-                       val size: Long, val sha256: String, val url: String)
     data class Release(val ver: String, val name: String, val size: Long, val url: String)
 
     private val usb = app.getSystemService(UsbManager::class.java)
@@ -65,9 +68,11 @@ class Session(app: Application) : AndroidViewModel(app) {
     val entries = mutableStateListOf<Entry>()
     // Run
     val runLog = mutableStateListOf<String>()
-    // Packages
-    var installed by mutableStateOf<Map<String, String>>(emptyMap()); private set
-    var repo by mutableStateOf<List<RepoPkg>>(emptyList()); private set
+    // Packages: what the board has, what the repository lists, and what the board says it can run
+    var installed by mutableStateOf<List<Packages.Installed>>(emptyList()); private set
+    var repo by mutableStateOf<List<RepoEntry>>(emptyList()); private set
+    var pkgHost by mutableStateOf<PkgCompat.Host?>(null); private set
+    var repoState by mutableStateOf("Loading the repository..."); private set
     // Firmware
     var latest by mutableStateOf<Release?>(null); private set
     // Wi-Fi: boards paired with this phone, and whether the open connection is one of them
@@ -249,43 +254,60 @@ class Session(app: Application) : AndroidViewModel(app) {
 
     // --- packages -------------------------------------------------------------------------
 
-    private val arch: String get() = if ((hello["board"] ?: "").startsWith("pico2")) "armv8m" else "armv6m"
+    /** What this board runs (HELLO's own word first, then its name), or null when unknown. */
+    val arch: String? get() = Repo.linkArch(hello)
+
+    /** Installed, the repository and the board's features, set against each other. */
+    val pkgPlan: Packages.Plan get() = Packages.plan(installed, repo, arch, pkgHost)
+
+    private fun readPackages(d: Device) {
+        val got = Packages.readInstalled(d)
+        val host = Packages.readHost(d)
+        post { installed = got.list; pkgHost = host }
+    }
 
     fun refreshPackages() {
-        job("reading the packages") { d ->
-            val got = Parse.pkgs(d.exec("_pkgs").text) ?: Parse.pkgList(d.exec("pkg list").text)
-            post { installed = got }
-        }
+        job("reading the packages") { d -> readPackages(d) }
         net.execute {
             try {
-                val j = JSONObject(fetchText(REPO_INDEX))
-                val arr = j.getJSONArray("packages")
-                val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
-                    RepoPkg(it.optString("name"), it.optString("ver"), it.optString("desc"), it.optString("arch"),
-                            it.optLong("size"), it.optString("sha256"), it.optString("url"))
-                }
-                post { repo = list }
+                val list = Repo.parseIndex(fetchText(Repo.DEFAULT), Repo.DEFAULT)
+                post { repo = list; repoState = "${list.size} packages in the repository." }
             } catch (e: Exception) {
-                post { say("The package list could not be read: ${e.message}", Kind.WARN) }
+                post { repoState = "The repository could not be read: ${e.message}"; say(repoState, Kind.WARN) }
             }
         }
     }
 
-    /** Packages this board can run: its own architecture, and armv6m (it runs on both chips). */
-    fun runsHere(p: RepoPkg) = p.arch.isEmpty() || p.arch == "armv6m" || p.arch == arch
+    /** Download one package (the build this board runs best), check it against the repository's
+     *  SHA-256, and install it. Works for a board with no Wi-Fi: the phone fetches, the board is sent. */
+    fun install(entry: RepoEntry, verb: String = "installing") = job("$verb ${entry.name}") { d ->
+        val build = Repo.buildFor(entry, arch)
+        post { say("${entry.name} ${entry.ver} (${build.target}), downloading...") }
+        val data = fetchBytes(build.url)
+        val verified = Repo.verify(entry.name, data, build.sha256)
+        val r = Packages.install(d, data, entry.name + ".app") { a, b -> prog(a, b) }
+        post {
+            say(lastLine(r.text, "installed ${entry.name}") + if (r.rc == 0 && !verified) " (the repository gives no checksum for it)" else "",
+                if (r.rc == 0) Kind.OK else Kind.ERR)
+        }
+        readPackages(d)
+    }
 
-    fun install(name: String) = job("installing $name") { d ->
-        val r = d.exec(d.sudoLine("pkg install " + quote(name)), timeoutMs = 300_000)
+    /** A package file the person picked: a fat one sends only the build this board runs best. */
+    fun installFile(uri: Uri, name: String) = job("sending $name") { d ->
+        val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw RpcError("Could not read $name.")
+        val (data, note) = FatApp.thinFor(bytes, name, arch)
+        note?.let { n -> post { say(n) } }
+        val r = Packages.install(d, data, name) { a, b -> prog(a, b) }
         post { say(lastLine(r.text, "installed $name"), if (r.rc == 0) Kind.OK else Kind.ERR) }
-        val got = Parse.pkgs(d.exec("_pkgs").text) ?: Parse.pkgList(d.exec("pkg list").text)
-        post { installed = got }
+        readPackages(d)
     }
 
     fun remove(name: String) = job("removing $name") { d ->
-        val r = d.exec(d.sudoLine("pkg remove " + quote(name)))
-        post { say(lastLine(r.text, "removed $name"), if (r.rc == 0) Kind.OK else Kind.ERR) }
-        val got = Parse.pkgs(d.exec("_pkgs").text) ?: Parse.pkgList(d.exec("pkg list").text)
-        post { installed = got }
+        val r = Packages.remove(d, name)
+        post { say(lastLine(r.text, "removed $name"), Kind.OK) }
+        readPackages(d)
     }
 
     // --- firmware -------------------------------------------------------------------------
@@ -414,7 +436,6 @@ class Session(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        const val REPO_INDEX = "https://raw.githubusercontent.com/dash1101/RPCortex-repo/main/repo-v2/index.json"
         const val LATEST = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/latest.json"
 
         fun fetchText(url: String): String {
@@ -424,6 +445,16 @@ class Session(app: Application) : AndroidViewModel(app) {
             try {
                 if (c.responseCode != 200) throw RpcError("HTTP ${c.responseCode}")
                 return c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+            } finally { c.disconnect() }
+        }
+
+        fun fetchBytes(url: String): ByteArray {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000; c.readTimeout = 30_000
+            c.setRequestProperty("User-Agent", "rpcortex-studio-android")
+            try {
+                if (c.responseCode != 200) throw RpcError("HTTP ${c.responseCode} for $url")
+                return c.inputStream.use { it.readBytes() }
             } finally { c.disconnect() }
         }
 

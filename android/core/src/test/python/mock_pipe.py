@@ -17,10 +17,12 @@ root = sys.argv[1]
 sys.path.insert(0, os.path.join(root, "tests"))
 sys.path.insert(0, root)
 from mockdev import MockDevice  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fw_mock import FwMock  # noqa: E402
 
 opts = json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")
 attrs = opts.pop("_attrs", {})          # set after construction: corrupt_put and the like
-dev = MockDevice(**opts)
+dev = (FwMock if opts.pop("fw", False) else MockDevice)(**opts)
 for k, v in attrs.items():
     setattr(dev, k, v)
 dev.start()
@@ -54,6 +56,7 @@ while True:
 time.sleep(0.05)
 stop.set()
 state = {"files": {k: len(v) for k, v in dev.fs.files.items()}, "auths": dev.auths,
-         "installed": getattr(dev, "installed", {})}
+         "installed": getattr(dev, "installed", {}),
+         "reg_writes": getattr(dev, "reg_writes", []), "joined": getattr(dev, "joined", [])}
 sys.stderr.write(json.dumps(state) + "\n")
 sys.stderr.flush()

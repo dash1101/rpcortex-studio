@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.novalabs.rpcstudio.link.Entry
+import app.novalabs.rpcstudio.link.Packages
 import app.novalabs.rpcstudio.link.Parse
 
 // --- small pieces ----------------------------------------------------------------------------
@@ -585,46 +586,108 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
         if (it.moveToFirst()) it.getString(0) else null
     }
 
+/** What is installed, each with Update and Remove; Install opens the repository or a file. */
 @Composable private fun PackagesScreen(s: Session) {
     val p = LocalPalette.current
+    val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
-    val rows = remember(s.repo, s.installed) {
-        val names = (s.repo.map { it.name } + s.installed.keys).distinct().sortedBy { it.lowercase() }
-        names.map { n -> Triple(n, s.installed[n], s.repo.firstOrNull { it.name == n && s.runsHere(it) }) }
+    var picking by remember { mutableStateOf(false) }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) s.installFile(uri, displayName(ctx, uri) ?: "package.app")
     }
+    val plan = s.pkgPlan
+    val upgradable = plan.rows.count { it.state == Packages.State.UPGRADE }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("${s.installed.size} installed · ${s.repo.count { s.runsHere(it) }} for this board", Modifier.weight(1f),
+            Txt("${s.installed.size} installed" + if (upgradable > 0) " · $upgradable to update" else "", Modifier.weight(1f),
                 color = p.muted, size = 12.5.sp)
             TuiButton("refresh") { s.refreshPackages() }
+            TuiButton("install...", kind = Kind.PRIMARY, enabled = s.busy == null) { picking = true }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, p.line)) {
-            items(rows, key = { it.first }) { (name, have, offer) ->
-                val newer = have != null && offer != null && Parse.versionCmp(offer.ver, have) > 0
+            if (plan.rows.isEmpty()) item {
+                Box(Modifier.padding(10.dp)) { Note("Nothing is installed yet. Install adds a package from the repository, or a file.") }
+            }
+            items(plan.rows, key = { it.name }) { r ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Square(when { newer -> p.accent; have != null -> p.ok; else -> p.off }, hollow = have == null)
+                        Square(when (r.state) { Packages.State.UPGRADE -> p.accent; Packages.State.WAITS -> p.warn; else -> p.ok })
                         Spacer(Modifier.width(10.dp))
-                        Txt(name, Modifier.weight(1f), color = if (have != null) p.text else p.muted, bold = have != null)
-                        when {
-                            have == null && offer != null -> TuiButton("install", kind = Kind.PRIMARY) { s.install(name) }
-                            newer -> TuiButton("update", kind = Kind.GO) { s.install(name) }
-                        }
-                        if (have != null) {
+                        Txt(r.name, Modifier.weight(1f), bold = true, maxLines = 1)
+                        if (r.state == Packages.State.UPGRADE) {
+                            r.entry?.let { e -> TuiButton("update", kind = Kind.GO, enabled = s.busy == null) { s.install(e, "updating") } }
                             Spacer(Modifier.width(8.dp))
-                            TuiButton("remove", kind = Kind.DANGER) { confirm = name }
                         }
+                        TuiButton("remove", kind = Kind.DANGER, enabled = s.busy == null) { confirm = r.name }
                     }
-                    Txt(listOfNotNull(have?.let { "installed $it" }, offer?.let { "repo ${it.ver}" }).joinToString(" · "),
-                        color = p.muted, size = 12.sp)
-                    offer?.desc?.takeIf { it.isNotBlank() }?.let { Txt(it, color = p.muted, size = 12.sp, maxLines = 2) }
+                    val e = r.entry
+                    Txt("installed ${r.installed}" + when (r.state) {
+                        Packages.State.UPGRADE -> " · ${e?.ver} is out"
+                        Packages.State.WAITS -> " · ${e?.ver} waits: ${r.compat?.tag}"
+                        Packages.State.CURRENT -> " · up to date"
+                        Packages.State.NEWER -> " · newer than the repository"
+                        Packages.State.ELSEWHERE -> " · not built for this board"
+                        Packages.State.UNLISTED -> " · not in the repository"
+                        else -> ""
+                    }, color = if (r.state == Packages.State.WAITS) p.warn else p.muted, size = 12.sp)
+                    if (r.state == Packages.State.WAITS) r.compat?.let { Txt(it.why, color = p.muted, size = 12.sp, maxLines = 4) }
+                    r.replacedBy?.let { Txt("${it.name} replaces this one.", color = p.muted, size = 12.sp) }
+                    e?.desc?.takeIf { it.isNotBlank() && r.state != Packages.State.WAITS }?.let { Txt(it, color = p.muted, size = 12.sp, maxLines = 2) }
                 }
             }
         }
     }
+    if (picking) InstallPicker(s, onFile = { picking = false; pickFile.launch(arrayOf("*/*")) }, onDone = { picking = false })
     confirm?.let { n ->
         Confirm("Remove $n from the board? (sudo)", yes = "remove", danger = true,
                 onYes = { s.remove(n); confirm = null }, onNo = { confirm = null })
+    }
+}
+
+/** The repository, searchable, each package with whether this board can run it and, if not, why
+ *  (greyed out); or a file from the phone. */
+@Composable private fun InstallPicker(s: Session, onFile: () -> Unit, onDone: () -> Unit) {
+    val p = LocalPalette.current
+    var q by remember { mutableStateOf("") }
+    val plan = s.pkgPlan
+    val shown = plan.available.filter { r ->
+        q.isBlank() || (r.name + " " + (r.entry?.desc ?: "")).lowercase().contains(q.trim().lowercase())
+    }.sortedWith(compareByDescending<Packages.Row> { it.compat?.ok == true }.thenBy { it.name.lowercase() })
+    Dialog(onDismissRequest = onDone) {
+        Column(Modifier.fillMaxWidth().height(560.dp).border(1.dp, p.lineHi).background(p.bg).padding(12.dp),
+               verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt("install", Modifier.weight(1f), color = p.accent, bold = true)
+                TuiButton("a file...", onClick = onFile)
+                TuiButton("close", onClick = onDone)
+            }
+            Field(q, { q = it }, "search the repository")
+            Note(if (s.repo.isEmpty()) s.repoState else "${plan.available.size} not installed yet, of ${s.repo.size} in the repository." +
+                 if (s.pkgHost?.features == null) " This board did not list its features, so what packages need of them is checked by the board." else "")
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, p.line)) {
+                if (s.repo.isNotEmpty() && shown.isEmpty()) item {
+                    Box(Modifier.padding(10.dp)) { Note(if (q.isBlank()) "Everything in the repository is installed." else "Nothing matches.") }
+                }
+                items(shown, key = { it.name }) { r ->
+                    val c = r.compat
+                    val ok = c?.ok == true
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(r.name + "  " + (r.entry?.ver ?: ""), color = if (ok) p.text else p.off, bold = ok, maxLines = 1)
+                                r.entry?.desc?.takeIf { it.isNotBlank() }?.let { Txt(it, color = if (ok) p.muted else p.off, size = 12.sp, maxLines = 2) }
+                            }
+                            if (ok) TuiButton("install", kind = Kind.PRIMARY, enabled = s.busy == null) { r.entry?.let { s.install(it) }; onDone() }
+                        }
+                        if (!ok && c != null) Txt(c.why, color = p.warn, size = 12.sp, maxLines = 4)
+                        r.entry?.replaces?.takeIf { it.isNotBlank() }?.let {
+                            Txt("Replaces " + it.split(Regex("[ ,]+")).filter { w -> w.isNotEmpty() }.joinToString(", ") + " if installed.",
+                                color = p.muted, size = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
