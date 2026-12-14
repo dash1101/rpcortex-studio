@@ -7,6 +7,7 @@
 <meta name="description" content="Connect to an RPCortex v2 device over USB from the browser: a terminal, files, commands, packages and firmware updates.">
 <meta name="color-scheme" content="dark light">
 <link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 </head>
@@ -28,17 +29,17 @@
   <nav id="nav" class="box" aria-label="Sections">
     <span class="lg" aria-hidden="true">nav</span>
     <div class="tabs" role="tablist" aria-label="Sections" aria-orientation="vertical">
-      <button role="tab" id="tab-home" data-pane="home" aria-selected="true" title="Home (1)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5"/></svg></span><span class="nm">Home</span></button>
-      <button role="tab" id="tab-connect" data-pane="connect" title="Connect (2)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4"/></svg></span><span class="st"></span><span class="nm">Connect</span></button>
+      <button role="tab" id="tab-home" data-pane="home" aria-selected="true" title="Home (1)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="home"></svg></span><span class="nm">Home</span></button>
+      <button role="tab" id="tab-connect" data-pane="connect" title="Connect (2)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="connect"></svg></span><span class="st"></span><span class="nm">Connect</span></button>
       <div class="sep" role="presentation"></div>
-      <button role="tab" id="tab-terminal" data-pane="terminal" title="Terminal (3)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l5 5-5 5M11 17h9"/></svg></span><span class="st"></span><span class="nm">Terminal</span></button>
-      <button role="tab" id="tab-files" data-pane="files" data-link title="Files, in link mode (4)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></span><span class="st"></span><span class="nm">Files</span></button>
-      <button role="tab" id="tab-run" data-pane="run" data-link title="Run, in link mode (5)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l12 8-12 8z"/></svg></span><span class="st"></span><span class="nm">Run</span></button>
-      <button role="tab" id="tab-packages" data-pane="packages" data-link title="Packages, in link mode (6)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/></svg></span><span class="st"></span><span class="nm">Packages</span></button>
-      <button role="tab" id="tab-firmware" data-pane="firmware" title="Firmware (7)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><span class="nm">Firmware</span></button>
-      <button role="tab" id="tab-device" data-pane="device" data-link title="Device, in link mode (8)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h3"/></svg></span><span class="st"></span><span class="nm">Device</span></button>
+      <button role="tab" id="tab-terminal" data-pane="terminal" title="Terminal (3)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="terminal"></svg></span><span class="st"></span><span class="nm">Terminal</span></button>
+      <button role="tab" id="tab-files" data-pane="files" data-link title="Files, in link mode (4)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="files"></svg></span><span class="st"></span><span class="nm">Files</span></button>
+      <button role="tab" id="tab-run" data-pane="run" data-link title="Run, in link mode (5)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="run"></svg></span><span class="st"></span><span class="nm">Run</span></button>
+      <button role="tab" id="tab-packages" data-pane="packages" data-link title="Packages, in link mode (6)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="packages"></svg></span><span class="st"></span><span class="nm">Packages</span></button>
+      <button role="tab" id="tab-firmware" data-pane="firmware" title="Firmware (7)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="firmware"></svg></span><span class="nm">Firmware</span></button>
+      <button role="tab" id="tab-device" data-pane="device" data-link title="Device, in link mode (8)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="device"></svg></span><span class="st"></span><span class="nm">Device</span></button>
       <div class="sep" role="presentation"></div>
-      <button role="tab" id="tab-settings" data-pane="settings" title="Settings (,)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></span><span class="nm">Settings</span></button>
+      <button role="tab" id="tab-settings" data-pane="settings" title="Settings (,)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="settings"></svg></span><span class="nm">Settings</span></button>
     </div>
   </nav>
 

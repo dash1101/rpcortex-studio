@@ -152,6 +152,15 @@ either differs.
 Its colours, like the phone app's, come from `rpctool/tui/themes.py`:
 `python3 tools/theme_css.py` writes `web/css/themes.css`.
 
+The icons and the way the page moves each live in one place, so another app can take them from
+there: `web/js/icons.js` holds the icon set (the rail and the Home tiles; plain SVG path data on a
+24 grid, every path drawn for this project and under this repository's licence, none taken from a
+third-party set), and `web/css/tokens.css` holds every duration, stagger step and easing curve, named
+for what it is for (`--dur-fast`, `--dur-enter`, `--stagger`). Nothing else writes a path or a
+timing out; a test checks it. Orbit's own icon set and timings were not available to read when this
+was made, so the names and values are this project's and are meant to be matched to Orbit's by
+changing those two files.
+
 The theme is chosen from one dropdown in Settings: following the system, the nine built-in
 themes, and any custom ones. **Duplicate and edit** copies the chosen theme, opens its fourteen
 colour roles (the ones every theme has, `bg` to `sel`) for editing with the page showing each

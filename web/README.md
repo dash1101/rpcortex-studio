@@ -208,6 +208,9 @@ js/version.js      the device's version comparison, and where a device stands ag
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
 js/files.js        the Files tab's logic: typed paths, what a double-click opens, the menu, and every write that asks before it replaces; no DOM
 js/themes.js       custom themes: the fourteen colour roles, copying a theme, which one is drawn; no DOM
+js/icons.js        the icon set: SVG path data for the rail and the Home tiles, in one place; drawn for this project
+js/motion.js       reads the motion tokens, and how long notices stay
+css/tokens.css     every duration, stagger step and easing curve the page moves with
 js/pkgs.js         the Packages tab: installed against the index, upgrades, then the pane
 js/repo.js         the package index: architecture rules and verification
 js/pkgcompat.js    what a package needs of the firmware (minos, needs, abi), as the board's pkg checks it
@@ -245,6 +248,7 @@ No dependencies and no browser. `os/host/run_all.sh` runs every file here.
   `/os/update.bin`, making room, `from-file` at the prompt, an image the device
   refuses); and why EXEC cannot be used for either question.
 - `files.test.js`: typed paths, names, text against binary, the right-click menu for each kind of entry, opening a path, saving over a file that changed, and an upload, a new file, a new folder and a rename each refusing to replace what is there without asking.
+- `design.test.js`: the icon set is path data on the 24 grid and a wrong name is an error; CSS times read in milliseconds. `tests/test_design_tokens.py` keeps icon paths and durations from being written anywhere but `js/icons.js` and `css/tokens.css`.
 - `themes.test.js`: the colour roles, what a custom theme may be (the same cases as the app's `config.rs` tests), copying a theme, and which one is drawn when another program has chosen a built-in since.
 - `pkgs.test.js`: reading what is installed, the plan against the index, Update
   all with a wrong password and a lapsed grace, a bad download among good ones, an

@@ -16,6 +16,8 @@ import { SshLine, wifiSupported, wifiBoards, wifiRemember, wifiForget, wifiKey, 
 import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAccount, lastBoard, rememberBoard, pickPort } from "./settings.js";
 import { SYSTEM_DIRS, isSystem as isSystemPath, EDIT_MAX, resolvePath, checkName, menuFor, openAction, sortEntries, openPath, writeText, newFile, newFolder as makeFolder, renameEntry as moveEntry, uploadInto } from "./files.js";
 import { ROLES, validThemeName, validColour, contrast, duplicateTheme, activeCustom, cssVars, CUSTOM_MAX } from "./themes.js";
+import { toastLeave, STAY } from "./motion.js";
+import { drawIcons } from "./icons.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -91,14 +93,14 @@ function say(text, kind = "") {
   void m.offsetWidth;            // start the flash again
   m.classList.add("fresh");
   clearTimeout(say.t);
-  if (kind !== "err") say.t = setTimeout(() => { m.textContent = "> ready"; m.className = ""; }, 8000);
+  if (kind !== "err") say.t = setTimeout(() => { m.textContent = "> ready"; m.className = ""; }, STAY.ready);
 }
 
 function toast(text, bad = false) {
   const t = el("div", { class: "toast" + (bad ? " bad" : "") }, text);
   $("#toasts").append(t);
   say(text, bad ? "err" : "");
-  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, bad ? 9000 : 4500);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), toastLeave()); }, bad ? STAY.toastBad : STAY.toast);
 }
 
 function explain(e) {
@@ -1201,7 +1203,7 @@ function transferRow(label, list = "#transfers") {
       state.textContent = text;
       state.className = "state" + (bad ? " bad" : "");
       cancel.remove();
-      setTimeout(() => li.remove(), bad ? 15000 : 4000);
+      setTimeout(() => li.remove(), bad ? STAY.rowBad : STAY.rowDone);
     },
   };
 }
@@ -1764,6 +1766,7 @@ async function reconnectAtStart() {
 // --- start ------------------------------------------------------------------------
 
 async function start() {
+  drawIcons();
   if (DEMO) {
     const { demoSerial, demoBluetooth } = await import("./demo.js");
     S.serial = demoSerial();

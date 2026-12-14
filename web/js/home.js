@@ -8,13 +8,15 @@
 // Everything shown comes from two link commands, `fetch` (uptime, memory, storage,
 // network) and `apps` (what is installed), so one refresh is two requests.
 
+import { iconSvg } from "./icons.js";
+
 const TOOLS = [
-  { pane: "terminal", title: "Terminal", note: "the console, as on a serial cable", icon: "M4 6l5 5-5 5M11 17h9" },
-  { pane: "files", title: "Files", note: "browse, send and fetch files", icon: "M3 6h7l2 2h9v11H3z" },
-  { pane: "run", title: "Run", note: "a command, and whether it worked", icon: "M7 4l12 8-12 8z" },
-  { pane: "packages", title: "Packages", note: "install from the repository", icon: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" },
-  { pane: "firmware", title: "Firmware", note: "the latest release, and updating", icon: "M12 3v12M7 10l5 5 5-5M4 20h16" },
-  { pane: "device", title: "Device", note: "memory, storage, tasks, log, restart", icon: "M6 4h12v16H6zM9 8h6M9 12h6M9 16h3" },
+  { pane: "terminal", title: "Terminal", note: "the console, as on a serial cable", icon: "terminal" },
+  { pane: "files", title: "Files", note: "browse, send and fetch files", icon: "files" },
+  { pane: "run", title: "Run", note: "a command, and whether it worked", icon: "run" },
+  { pane: "packages", title: "Packages", note: "install from the repository", icon: "packages" },
+  { pane: "firmware", title: "Firmware", note: "the latest release, and updating", icon: "firmware" },
+  { pane: "device", title: "Device", note: "memory, storage, tasks, log, restart", icon: "device" },
 ];
 
 // What `fetch` says, read out of its text (colours removed first).
@@ -51,16 +53,6 @@ export function homePane(ctx) {
   const { el } = ctx;
   const $ = (s) => document.querySelector(s);
 
-  function icon(path) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", path);
-    svg.append(p);
-    return svg;
-  }
-
   // A gauge starts empty and fills to its value (the width is set a frame later,
   // so it moves; with animations off it is simply there).
   function gauge(label, v) {
@@ -81,7 +73,7 @@ export function homePane(ctx) {
     grid.replaceChildren();
     for (const t of TOOLS) {
       grid.append(el("button", { type: "button", onclick: () => ctx.showPane(t.pane) },
-        icon(t.icon), el("span", { class: "launch-title" }, t.title), el("span", { class: "launch-note" }, t.note)));
+        iconSvg(t.icon), el("span", { class: "launch-title" }, t.title), el("span", { class: "launch-note" }, t.note)));
     }
   }
 

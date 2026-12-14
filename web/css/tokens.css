@@ -1,0 +1,26 @@
+/* One place for how the page moves. Every duration, delay step and curve used by
+   style.css and read by js/motion.js is a token here; nothing else writes a timing out.
+   The names say what it is for, not how long it is, so Orbit and this page can keep
+   the same names and set the same values.
+
+   Press and hover answers are quick, things arriving are a little slower, loops
+   (a heartbeat, a cursor) are slow and steady. Reduced motion and the Animations
+   switch in Settings set --dur-none, so nothing here needs its own off switch. */
+:root {
+  --dur-press: .1s;       /* a button pressed */
+  --dur-fast: .15s;       /* hover, focus, colour changes */
+  --dur-base: .2s;        /* a pane cross-fading in, borders, the rail's tiles */
+  --dur-mid: .3s;         /* a toast, a dialog's backdrop, a switch ticking */
+  --dur-enter: .4s;       /* a box rising into place */
+  --dur-slow: .6s;        /* a status line flashing, a fast blink */
+  --dur-gauge: .9s;       /* a gauge filling to its value */
+  --dur-stripes: .8s;     /* a moving progress bar */
+  --dur-sweep: 1.8s;      /* a running step's sweep */
+  --dur-blink: 1s;        /* a cursor */
+  --dur-beat: 2.4s;       /* the connection light's pulse */
+  --dur-none: .01ms;      /* what the above become with motion off */
+  --stagger: 40ms;        /* the delay between neighbours rising in turn, times their place */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --pop: cubic-bezier(.2, .9, .3, 1.6);
+  --spring: cubic-bezier(.2, .9, .25, 1.08);
+}
