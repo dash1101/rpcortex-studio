@@ -38,6 +38,7 @@
       <button role="tab" id="tab-packages" data-pane="packages" data-link title="Packages, in link mode (6)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="packages"></svg></span><span class="st"></span><span class="nm">Packages</span></button>
       <button role="tab" id="tab-firmware" data-pane="firmware" title="Firmware (7)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="firmware"></svg></span><span class="nm">Firmware</span></button>
       <button role="tab" id="tab-device" data-pane="device" data-link title="Device, in link mode (8)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="device"></svg></span><span class="st"></span><span class="nm">Device</span></button>
+      <button role="tab" id="tab-image" data-pane="image" data-link title="Image, in link mode (9)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="image"></svg></span><span class="st"></span><span class="nm">Image</span></button>
       <div class="sep" role="presentation"></div>
       <button role="tab" id="tab-settings" data-pane="settings" title="Settings (,)"><span class="bar"></span><span class="sq"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="settings"></svg></span><span class="nm">Settings</span></button>
     </div>
@@ -312,6 +313,50 @@
       </section>
     </section>
 
+    <!-- Image: the board's flash and the features of its image, another planned (js/imagepane.js) -->
+    <section class="pane" id="pane-image" role="tabpanel" aria-labelledby="tab-image" hidden>
+      <div class="pane-error" id="image-error" role="alert" hidden></div>
+      <section class="box"><h1 class="lg">flash</h1>
+        <span class="lg lg-r"><span id="img-live"></span></span>
+        <div class="home-gauges img-gauges" id="img-gauges"></div>
+        <p class="hint" id="img-meta"></p>
+      </section>
+      <section class="box flush"><h2 class="lg">features</h2>
+        <table class="boards img-feats">
+          <thead><tr><th>Feature</th><th>Now</th><th class="num">Flash</th><th class="num">RAM</th><th>Wanted</th><th class="wide">Notes</th></tr></thead>
+          <tbody id="img-rows"></tbody>
+        </table>
+      </section>
+      <section class="box"><h2 class="lg">the image wanted</h2>
+        <span class="lg lg-r"><button class="lnk" id="img-reset">[ as it is ]</button></span>
+        <div id="img-plan" aria-live="polite"></div>
+      </section>
+      <div class="ways">
+        <section class="box way"><h2 class="lg">build</h2>
+          <p class="hint">Building takes the ARM toolchain and the pico-sdk, so it runs in a terminal on a computer set up for it, with --source naming a checkout of the RPCortex repository. The command for the switches set:</p>
+          <pre class="out" id="img-cmd"></pre>
+          <div class="row"><button id="img-copy" disabled>Copy the command</button></div>
+        </section>
+        <section class="box way"><h2 class="lg">back up</h2>
+          <p class="hint">The board's files, its packages and its settings (the accounts, the device key, saved Wi-Fi networks; sudo asks for the password) in one .zip, read back and checked against every file's SHA-256 before it is saved. <code>rpc restore</code> puts it back.</p>
+          <p class="hint" id="img-backup-state"></p>
+          <div class="row"><button class="primary" id="img-backup">Back up</button></div>
+        </section>
+        <section class="box way"><h2 class="lg">write an image</h2>
+          <p class="hint" id="img-flash-hint"></p>
+          <div class="row">
+            <button id="img-flash" disabled>Choose a .uf2</button>
+            <input type="file" id="img-uf2" accept=".uf2" hidden>
+          </div>
+        </section>
+      </div>
+      <section class="box"><h2 class="lg">a copy of the whole flash</h2>
+        <p class="hint">A page cannot read a board's whole flash: that takes picotool (or esptool, for an ESP32-S3) on this computer. <code>rpc image apply &lt;file.uf2&gt;</code> takes that copy as well as the backup above, checks both, and only then writes the image.</p>
+      </section>
+      <ol class="steps" id="img-steps" hidden aria-live="polite"></ol>
+      <pre class="out" id="img-log" hidden></pre>
+    </section>
+
     <!-- Settings (js/settings.js; drawn by app.js) -->
     <section class="pane" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <section class="box"><h1 class="lg">theme</h1>
@@ -350,7 +395,7 @@
             <div class="frow">
               <span>Keys</span>
               <button class="small" id="set-keys" type="button">show them</button>
-              <div class="help">Outside a text field and the Terminal: <kbd>j</kbd> and <kbd>k</kbd> move between panes, <kbd>1</kbd> to <kbd>8</kbd> jump to one, <kbd>t</kbd> is the next theme, <kbd>,</kbd> is Settings.</div>
+              <div class="help">Outside a text field and the Terminal: <kbd>j</kbd> and <kbd>k</kbd> move between panes, <kbd>1</kbd> to <kbd>9</kbd> jump to one, <kbd>t</kbd> is the next theme, <kbd>,</kbd> is Settings.</div>
             </div>
           </div>
         </section>

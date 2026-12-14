@@ -17,6 +17,7 @@ const TOOLS = [
   { pane: "packages", title: "Packages", note: "install from the repository", icon: "packages" },
   { pane: "firmware", title: "Firmware", note: "the latest release, and updating", icon: "firmware" },
   { pane: "device", title: "Device", note: "memory, storage, tasks, log, restart", icon: "device" },
+  { pane: "image", title: "Image", note: "the flash, its features, another image", icon: "image" },
 ];
 
 // What `fetch` says, read out of its text (colours removed first).

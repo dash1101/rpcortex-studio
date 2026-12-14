@@ -23,13 +23,14 @@ import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
 import { chooserFilters, usbName } from "./install.js";
 import { homePane } from "./home.js";
+import { imagePane } from "./imagepane.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = new TextEncoder();
-const LINK_PANES = new Set(["files", "run", "packages", "device"]);
+const LINK_PANES = new Set(["files", "run", "packages", "device", "image"]);
 // Panes with an error line of their own (`<pane>-error`), where a failure is
 // shown beside what it was about rather than in a toast.
-const ERROR_PANES = new Set(["home", "files", "run", "packages", "firmware", "device"]);
+const ERROR_PANES = new Set(["home", "files", "run", "packages", "firmware", "device", "image"]);
 mark("page script running");
 watchPaint();
 document.addEventListener("DOMContentLoaded", () => mark("DOMContentLoaded"));
@@ -52,6 +53,7 @@ const S = {
   fw: null,           // the Firmware pane (updates.js)
   pk: null,           // the Packages pane (pkgs.js)
   home: null,         // the Home pane (home.js)
+  img: null,          // the Image pane (imagepane.js)
   cred: null,         // {user, password} the board last accepted, kept while the page is open
   tb: null,           // the network bridge on this port (link.js TermBridge)
   remote: null,       // "ble" or "wifi" when there is no cable: link mode only
@@ -511,6 +513,18 @@ async function consoleFor() {
   };
 }
 
+// saveFile, waiting for the answer: where the desktop app saved it, or null when its Save
+// window was closed. A browser does not say whether or where a download landed, so there
+// it resolves to the file's name once the download has been started.
+async function saveFileWait(data, name) {
+  if (tauriPresent()) {
+    return (await window.__TAURI__.core.invoke("save_file", data instanceof Uint8Array ? data : new Uint8Array(data),
+      { headers: { "x-name": encodeURIComponent(name) } })) || null;
+  }
+  saveFile(data, name);
+  return name;
+}
+
 function saveFile(data, name) {
   // The desktop app saves through the system's own Save dialog: its webview does
   // not download links.
@@ -571,6 +585,8 @@ async function bootsel() {
 
 async function showPane(name) {
   S.pane = name;
+  // The Image pane reads the board every few seconds while it is open, and no longer.
+  if (S.img && name !== "image") S.img.hide();
   for (const b of document.querySelectorAll(".tabs button")) {
     const on = b.dataset.pane === name;
     b.setAttribute("aria-selected", String(on));
@@ -584,6 +600,7 @@ async function showPane(name) {
     // These two show the release and the index with no device at all.
     if (name === "firmware" && !S.line) { await S.fw.show(); return; }
     if (name === "packages" && !S.line) { await S.pk.show(); return; }
+    if (name === "image" && !S.line) { await S.img.show(); return; }
     if (!S.line) return;
     if (name === "terminal") {
       await switchTo("terminal");
@@ -597,6 +614,7 @@ async function showPane(name) {
       if (name === "files") await loadDir(S.cwd);
       if (name === "packages") await S.pk.show();
       if (name === "device") renderFacts();
+      if (name === "image") await S.img.show();
       if (name === "run") $("#run-input").focus();
     }
   } catch (e) {
@@ -897,7 +915,7 @@ function doKey(k) {
     showPane(order[j]);
     const b = document.querySelector(`.tabs [data-pane="${order[j]}"]`);
     if (b) b.focus();
-  } else if (/^[1-8]$/.test(k)) showPane(order[+k - 1]);
+  } else if (/^[1-9]$/.test(k)) showPane(order[+k - 1]);
   else if (k === ",") showPane("settings");
   else if (k === "t") nextTheme();
   else if (k === "?") showKeys();
@@ -905,7 +923,7 @@ function doKey(k) {
 
 function showKeys() {
   ask({ title: "keys", ok: "Close",
-    body: "j / k: the next or previous pane\n1 to 8: Home, Connect, Terminal, Files, Run, Packages, Firmware, Device\n,: Settings\nt: the next theme\n?: this list\n\nArrow keys move along the rail when it has the focus. In a text field or the Terminal, keys are typed there instead." });
+    body: "j / k: the next or previous pane\n1 to 9: Home, Connect, Terminal, Files, Run, Packages, Firmware, Device, Image\n,: Settings\nt: the next theme\n?: this list\n\nArrow keys move along the rail when it has the focus. In a text field or the Terminal, keys are typed there instead." });
 }
 
 // --- files ------------------------------------------------------------------------
@@ -1821,7 +1839,7 @@ async function start() {
   $("#set-keys").addEventListener("click", showKeys);
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typingInto(e.target)) return;
-    if (!/^[jkt,?1-8]$/.test(e.key)) return;
+    if (!/^[jkt,?1-9]$/.test(e.key)) return;
     e.preventDefault();
     doKey(e.key);
   });
@@ -1851,6 +1869,11 @@ async function start() {
   };
   S.fw = firmwarePane(ctx);
   S.pk = packagesPane(ctx);
+  S.img = imagePane(Object.assign({}, ctx, {
+    saveFileWait,
+    desktop: tauriPresent,
+    writeImage: (u, ol) => S.fw.writeImage(u, ol),
+  }));
   S.home = homePane(Object.assign({}, ctx, {
     showPane, runInTerminal, changeAccount,
     toastError: (e) => toast(explain(e), true),

@@ -8,7 +8,7 @@ import { ICONS, iconPath } from "../js/icons.js";
 import { ms, tokenMs, STAY } from "../js/motion.js";
 
 test("every icon is plain path data on the 24 grid, and a name that is not one is an error", () => {
-  eq(Object.keys(ICONS), ["home", "connect", "terminal", "files", "run", "packages", "firmware", "device", "settings"]);
+  eq(Object.keys(ICONS), ["home", "connect", "terminal", "files", "run", "packages", "firmware", "device", "image", "settings"]);
   for (const [n, d] of Object.entries(ICONS)) {
     ok(/^M[\d.\sMLHVhvlaAzZ,-]+$/.test(d), n + " is not path data");
     for (const num of d.match(/\d+(\.\d+)?/g)) ok(parseFloat(num) <= 24, `${n}: ${num} is off the grid`);

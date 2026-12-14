@@ -461,3 +461,23 @@ export function backupName(board, now = new Date()) {
   const t = `${now.getUTCFullYear()}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}T${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}Z`;
   return `rpc-backup-${String(board || "board").replace(/[^A-Za-z0-9_.-]/g, "_")}-${t}.zip`;
 }
+
+// The board a .uf2 says it is for ("pico2_w"), from the marker RPCortex images carry
+// (flash.py uf2_board); null without one. The payloads are put in address order first,
+// since the marker can straddle two blocks.
+export function uf2Board(data) {
+  if (!data || data.length < 512) return null;
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const blocks = [];
+  for (let o = 0; o + 512 <= data.length; o += 512) {
+    if (v.getUint32(o, true) !== 0x0a324655 || v.getUint32(o + 4, true) !== 0x9e5d5157) continue;
+    const size = v.getUint32(o + 16, true);
+    if (size > 476) continue;
+    blocks.push([v.getUint32(o + 12, true), data.subarray(o + 32, o + 32 + size)]);
+  }
+  blocks.sort((a, b) => a[0] - b[0]);
+  const text = blocks.map(([, p]) => String.fromCharCode(...p)).join("");
+  const re = /RPCORTEX-IMAGE board=([a-z0-9_]+)[ \0]/g;
+  const m = re.exec(text);
+  return m ? m[1] : null;
+}

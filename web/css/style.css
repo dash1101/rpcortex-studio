@@ -565,3 +565,12 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
   .toasts { bottom: 12px; }
 }
 #fw-install-body .row, #fw-install-body label { margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---------------------------------------------------------------- Image (js/imagepane.js) */
+.img-gauges { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px 16px; margin-bottom: 8px; }
+.img-gauges > .hint { grid-column: 1 / -1; margin: 0; }
+#img-plan .gauge { margin: 4px 0 10px; max-width: 32rem; }
+.img-feats td { vertical-align: top; }
+#main .img-feats .chk.changed { color: var(--warn); }
+#main .img-feats .chk.changed::before { color: var(--warn); }
+#img-cmd:empty { display: none; }

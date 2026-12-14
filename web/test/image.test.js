@@ -6,7 +6,7 @@
 import { test, eq, ok, rejects, run } from "./harness.js";
 import { enterLink, sha256hex, RpcError } from "../js/link.js";
 import { parseFeatures, parseDf, plan, bySize, variant, buildArgs, buildCommand, standard, canonical,
-  makeZip, readZip, crc32, backupBoard, verifyBackup, backupName, readSnapshot, MANIFEST } from "../js/image.js";
+  makeZip, readZip, crc32, backupBoard, verifyBackup, backupName, readSnapshot, uf2Board, MANIFEST } from "../js/image.js";
 import { MockDevice, FEATURES_TABLE } from "../js/mockdev.js";
 
 const G = "\x1b[32m", Y = "\x1b[90m", C = "\x1b[36m", R = "\x1b[0m";
@@ -154,6 +154,25 @@ test("the live view reads the demo device", async () => {
   eq(await readSnapshot(link), null);
   await link.bye();
   dev.stop();
+});
+
+test("the board a .uf2 is for", () => {
+  const blocks = [];
+  const payload = new TextEncoder().encode("\0".repeat(250) + "RPCORTEX-IMAGE board=pico2_w \0" + "\0".repeat(250));
+  for (let n = 0; n * 256 < payload.length; n++) {
+    const b = new Uint8Array(512), v = new DataView(b.buffer);
+    v.setUint32(0, 0x0a324655, true); v.setUint32(4, 0x9e5d5157, true); v.setUint32(8, 0x2000, true);
+    v.setUint32(12, 0x10000000 + 256 * n, true);
+    const piece = payload.subarray(256 * n, 256 * n + 256);
+    v.setUint32(16, piece.length, true); v.setUint32(28, 0xe48bff59, true); v.setUint32(508, 0x0ab16f30, true);
+    b.set(piece, 32);
+    blocks.push(b);
+  }
+  // The marker straddles blocks 0 and 1; written out of order, it is still found.
+  const all = new Uint8Array(512 * blocks.length);
+  [...blocks].reverse().forEach((b, i) => all.set(b, 512 * i));
+  eq(uf2Board(all), "pico2_w");
+  eq(uf2Board(new Uint8Array(512)), null);
 });
 
 test("backup names", () => {

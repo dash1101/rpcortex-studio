@@ -945,6 +945,58 @@ export function firmwarePane(ctx) {
     } finally { busy(false); }
   }
 
+  // An image chosen elsewhere (the Image pane's .uf2, {data, name, board}) onto the board
+  // through BOOTSEL, the way the release's goes: the desktop app finds the drive itself, a
+  // browser asks for it. Its steps are drawn in `ol`. The caller has checked the image.
+  async function writeImage(u, ol) {
+    if (P.busy) throw new RpcError("The Firmware tab is writing an image already.");
+    const chip = CHIP[u.board];
+    const core = globalThis.__TAURI__ && globalThis.__TAURI__.core;
+    busy(true);
+    try {
+      const steps = stepList(el, ol, ["Reset to BOOTSEL", "Write the .uf2", "Back again"]);
+      steps.start(0);
+      if (ctx.connected()) {
+        await ctx.bootsel();
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      let written;
+      if (core) {
+        let drive = null;
+        const end = Date.now() + 30000;
+        while (!drive) {
+          drive = ((await ctx.drives()) || []).find((d) => d.chip === chip) || null;
+          if (drive) break;
+          if (Date.now() > end) { steps.fail(0, `No ${chip} drive appeared. Hold BOOTSEL while plugging the board in, and try again.`); throw new RpcError("No BOOTSEL drive appeared."); }
+          await new Promise((r) => setTimeout(r, 700));
+        }
+        steps.done(0, `${drive.chip} at ${drive.path}`);
+        steps.start(1);
+        // DEVICE-UNCONFIRMED: the write onto a real BOOTSEL drive; the command is tested on folders.
+        try { written = await core.invoke("bootsel_write", u.data, { headers: { "x-drive": encodeURIComponent(drive.path) } }); }
+        catch (e) { steps.fail(1, explain(e)); throw e; }
+        steps.done(1, written ? "Written, and the drive went away as the board restarted." : "Written. The board restarts when it has the last block.");
+      } else {
+        steps.done(0, `Look for a drive named ${chip === "RP2040" ? "RPI-RP2" : "RP2350"}.`);
+        const pick = await ask({ title: "Choose the BOOTSEL drive",
+          body: `Look for a drive named ${chip === "RP2040" ? "RPI-RP2" : "RP2350"}. If it is not there, hold the BOOTSEL button while plugging the board in.`,
+          ok: "Choose the drive" });
+        if (!pick) { steps.fail(1, "Not written. The board waits in BOOTSEL; unplug it and plug it back in to leave."); return false; }
+        let dir;
+        try { dir = await globalThis.showDirectoryPicker({ id: "rpc-bootsel", mode: "readwrite" }); } catch (e) {
+          if (e && e.name === "AbortError") { steps.fail(1, "Not written."); return false; }
+          throw new RpcError(`The browser would not open that drive (${e.message || e.name}). Drag the .uf2 onto it instead.`);
+        }
+        steps.start(1, `to ${dir.name}`);
+        const r = await writeUf2(dir, u.data, { chip });
+        steps.done(1, r.vanished ? "Written, and the drive went away as the board restarted." : "Written. The board restarts when it has the last block.");
+      }
+      if (ctx.knownPort()) await welcomeBack(steps, 2, null);
+      else steps.done(2, "Connect to it once it has restarted.");
+      return true;
+    } finally { busy(false); }
+  }
+
   // --- install -----------------------------------------------------------------------
   //
   // What is plugged in, and what to do about it (js/install.js decides; each button here is
@@ -1048,6 +1100,7 @@ export function firmwarePane(ctx) {
 
   return {
     show,
+    writeImage,
     refresh: () => { renderStatus(); renderInstall(true).catch(() => {}); },
     // An update in flight expects the port to drop; the page should not call
     // that a surprise.
