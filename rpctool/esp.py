@@ -103,15 +103,45 @@ def esptool_cmd():
     return [sys.executable, "-m", "esptool"]
 
 
-def run(args, port, runner=None, quiet=False):
+# An ESP32-S3's own USB port drops off the bus for a moment whenever the chip resets,
+# and esptool resets it at the end of every run (see WATCHDOG_AFTER). The run after
+# that one would then find no port to open: "Could not open /dev/serial/by-id/...,
+# the port is busy or doesn't exist", seen on 2026-12-13 between the identify and the
+# write of one `rpc flash`. So a real run waits for the port to be there, and one that
+# still fails to open it is tried again.
+OPEN_FAILED = ("Could not open", "could not open port")
+
+
+def wait_for_port(port, seconds=12.0, sleep=time.sleep):
+    """Whether `port` (a device path) exists within `seconds`; true at once for a name
+    that is not a path (COM3)."""
+    if not port.startswith("/"):
+        return True
+    end = time.monotonic() + seconds
+    while not os.path.exists(port):
+        if time.monotonic() >= end:
+            return False
+        sleep(0.25)
+    return True
+
+
+def run(args, port, runner=None, quiet=False, sleep=time.sleep, tries=4):
     """esptool with `args` on `port`. Returns its output; raises with its last lines."""
     cmd = esptool_cmd() + ["--port", port] + args
+    real = runner is None
     runner = runner or subprocess.run
-    r = runner(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-6:])
+    for attempt in range(tries):
+        if real:
+            wait_for_port(port, sleep=sleep)
+        r = runner(cmd, capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout
+        text = (r.stdout or "") + (r.stderr or "")
+        if attempt + 1 < tries and any(m in text for m in OPEN_FAILED):
+            sleep(1.5)                      # it is on its way back; the port comes up again
+            continue
+        tail = "\n".join(text.strip().splitlines()[-6:])
         raise RpcError("esptool failed:\n" + tail)
-    return r.stdout
 
 
 def parse_identity(text):

@@ -155,5 +155,62 @@ class Writing(unittest.TestCase):
         self.assertEqual(rec.calls[-1][-2], "0x10000")
 
 
+class PortComingBack(unittest.TestCase):
+    """esptool resets an ESP32-S3 and its USB port drops off for a moment: the next run
+    must not give up on a port that is about to be there."""
+
+    def setUp(self):
+        self.cmd = esp.esptool_cmd
+        esp.esptool_cmd = lambda: ["esptool"]
+
+    def tearDown(self):
+        esp.esptool_cmd = self.cmd
+
+    def runner(self, results):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            rc, text = results[min(len(calls), len(results)) - 1]
+            return SimpleNamespace(returncode=rc, stdout=text, stderr="")
+        run.calls = calls
+        return run
+
+    def test_a_port_that_was_not_there_is_tried_again(self):
+        r = self.runner([(2, "A fatal error occurred: Could not open /dev/x, the port is busy or doesn't exist."),
+                         (0, "ok")])
+        waits = []
+        out = esp.run(["flash-id"], "/dev/x", runner=r, sleep=waits.append)
+        self.assertEqual(out, "ok")
+        self.assertEqual(len(r.calls), 2)
+        self.assertTrue(waits)
+
+    def test_it_does_not_try_forever(self):
+        r = self.runner([(2, "Could not open /dev/x")])
+        with self.assertRaises(RpcError):
+            esp.run(["flash-id"], "/dev/x", runner=r, sleep=lambda s: None)
+        self.assertEqual(len(r.calls), 4)
+
+    def test_other_failures_are_not_retried(self):
+        r = self.runner([(2, "A fatal error occurred: Failed to connect to ESP32-S3")])
+        with self.assertRaises(RpcError):
+            esp.run(["chip-id"], "/dev/x", runner=r, sleep=lambda s: None)
+        self.assertEqual(len(r.calls), 1)
+
+    def test_a_real_run_waits_for_the_port(self):
+        with tempfile.TemporaryDirectory() as d:
+            port = os.path.join(d, "ttyACM9")
+            slept = []
+
+            def sleep(s):
+                slept.append(s)
+                if len(slept) == 3:
+                    open(port, "w").close()          # it comes back after three polls
+            self.assertTrue(esp.wait_for_port(port, seconds=30, sleep=sleep))
+            self.assertEqual(len(slept), 3)
+            self.assertFalse(esp.wait_for_port(os.path.join(d, "never"), seconds=0.0, sleep=lambda s: None))
+        self.assertTrue(esp.wait_for_port("COM3"))     # not a /dev path: nothing to wait for
+
+
 if __name__ == "__main__":
     unittest.main()
