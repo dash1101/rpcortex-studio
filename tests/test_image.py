@@ -137,11 +137,26 @@ class Plan(unittest.TestCase):
         p = image.plan(self.s, without="wifi")
         self.assertEqual(p["removed"], ["wifi", "bluetooth", "btclassic", "btaudio", "ssh"])
         self.assertEqual(p["taken"], ["bluetooth", "btclassic", "btaudio", "ssh"])
-        # wifi's figure holds Bluetooth and SSH (standard on a Pico W); Classic and the
-        # audio are beyond the standard image, counted by the audio's figure.
-        self.assertEqual(p["delta_kb"], -(451 + 45))
-        self.assertEqual(p["predicted_kb"], 867 - 496)
+        # wifi's figure holds Bluetooth, SSH and the Bluetooth link (standard on a Pico W),
+        # but this image has no link already, so its 16 KB is not saved twice; Classic and
+        # the audio are beyond the standard image, counted by the audio's figure.
+        self.assertEqual(p["delta_kb"], -(451 - 16 + 45))
+        self.assertEqual(p["predicted_kb"], 867 - 480)
         self.assertEqual(p["errors"], [])
+
+    def test_a_change_to_an_image_that_is_not_the_standard_one(self):
+        # The audio's figure holds Classic's; leaving out only the audio keeps Classic.
+        p = image.plan(self.s, without="btaudio")
+        self.assertEqual(p["removed"], ["btaudio"])
+        self.assertEqual(p["delta_kb"], -(45 - 12))
+        # A nobt Pico 2 W: Wi-Fi's figure holds Bluetooth's, which is already gone.
+        nobt = PICO2_W_OLD
+        for n in ("bluetooth", "blelink", "btclassic", "btaudio"):
+            nobt = nobt.replace("  {:<12} in ".format(n), "  {:<12} out".format(n))
+        s = image.parse_features(nobt)
+        self.assertEqual(image.variant("pico2_w", [r["name"] for r in s["features"] if r["in"]]), "nobt")
+        p = image.plan(s, without="wifi")
+        self.assertEqual(p["delta_kb"], -(480 - 140))
 
     def test_adding_brings_what_it_needs(self):
         p = image.plan(image.parse_features(PICO2_W_OLD), without="btclassic")

@@ -107,9 +107,9 @@ export function buildArgs(board, chosen) {
   return { with: w, without: wo };
 }
 
-export function buildCommand(board, w, wo, source = "<RPCortex checkout>") {
+export function buildCommand(board, w, wo, source = "path/to/RPCortex") {
   const q = (s) => (/^[A-Za-z0-9_./:-]+$/.test(s) ? s : `"${s.replace(/(["\\$`])/g, "\\$1")}"`);
-  const parts = ["rpc", "image", "build", "--source", source === "<RPCortex checkout>" ? source : q(source), "--board", board];
+  const parts = ["rpc", "image", "build", "--source", q(source), "--board", board];
   if (w.length) parts.push("--with", w.join(","));
   if (wo.length) parts.push("--without", wo.join(","));
   return parts.join(" ");
@@ -182,6 +182,20 @@ function covered(n, group, std) {
   return group.some((g) => !std.has(g) && closureUp(g).has(n));
 }
 
+// An image's size against the standard image from the measured figures: image.py _estimate().
+function estimate(rows, image, std) {
+  const has = new Set(image);
+  let total = 0;
+  for (const [sign, group] of [[-1, ORDER.filter((n) => std.has(n) && !has.has(n))], [1, ORDER.filter((n) => has.has(n) && !std.has(n))]]) {
+    for (const n of group) {
+      if (covered(n, group, std)) continue;
+      const fig = rows[n] ? rows[n].flash_kb : null;
+      if (fig !== null) total += sign * fig;
+    }
+  }
+  return total;
+}
+
 // What the image would be with these changes to the one on the board: image.py plan().
 export function plan(snap, withNames = [], withoutNames = []) {
   const board = snap.board;
@@ -233,16 +247,10 @@ export function plan(snap, withNames = [], withoutNames = []) {
   const added = wanted.filter((n) => !cur.includes(n));
   const removed = cur.filter((n) => !want.has(n));
   const std = new Set(known ? standard(board) : []);
-  let delta = 0;
-  const unmeasured = [];
-  for (const [sign, group] of [[-1, removed], [1, added]]) {
-    for (const n of group) {
-      if (covered(n, group, std)) continue;
-      const fig = rows[n] ? rows[n].flash_kb : null;
-      if (fig === null) unmeasured.push(n); else delta += sign * fig;
-      if (sign > 0 && rows[n] && rows[n].too_big) warnings.push(`${n} was measured as too big for this board's slot beside the standard image.`);
-    }
-  }
+  // Both images estimated from the standard one, which every figure is measured against.
+  const delta = estimate(rows, wanted, std) - estimate(rows, cur, std);
+  const unmeasured = [...removed, ...added].filter((n) => !rows[n] || rows[n].flash_kb === null);
+  for (const n of added) if (rows[n] && rows[n].too_big) warnings.push(`${n} was measured as too big for this board's slot beside the standard image.`);
   if (unmeasured.length) warnings.push(`No figure for ${unmeasured.join(", ")}: left out of the estimate.`);
   const fw = snap.firmware_kb, slot = snap.slot_kb;
   let newSlot = slot;

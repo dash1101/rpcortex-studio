@@ -15,6 +15,7 @@ from support import mock  # noqa: E402
 from tui_mock import TuiMock  # noqa: E402
 from test_image import PICO_W, PICO2_W_OLD  # noqa: E402
 from rpctool import backup, cli, esp, flash, imagecli, transport  # noqa: E402
+from rpctool.util import quote  # noqa: E402
 
 # A Pico 2 W's standard image, from firmware with the Firmware line.
 PICO2_W = PICO2_W_OLD.replace(
@@ -111,7 +112,7 @@ class Plan(ImageCase):
         self.assertIn("adds      drivers", out)
         self.assertIn("removes   bluetooth (and what needs it: blelink, btclassic, btaudio)", out)
         self.assertIn("about 1318 KB of a 1600 KB slot (now 1450 KB, -132 KB)", out)
-        self.assertIn("rpc image build --source <RPCortex checkout> --board pico2_w --with drivers "
+        self.assertIn("rpc image build --source path/to/RPCortex --board pico2_w --with drivers "
                       "--without bluetooth", out)
         self.assertIn("estimate", out)
 
@@ -150,7 +151,7 @@ class Build(ImageCase):
                          "the board is the one plugged in")
         want = os.path.join(src, "out", "rpcortex-v2-pico2_w-drv.uf2")
         self.assertIn("Built " + want, out)
-        self.assertIn("rpc image apply " + want, out)
+        self.assertIn("rpc image apply " + quote(want), out)
 
     def test_a_failed_build_and_bad_arguments(self):
         src = self.source()
@@ -195,10 +196,14 @@ class Apply(ImageCase):
 
         def save(path, serial=None, **k):
             ev.append(("save", serial))
+            if save_fails == "short":
+                with open(path, "wb") as f:
+                    f.write(b"\xff" * 4096)
+                return True
             if save_fails:
                 raise flash.RpcError("picotool save failed (see above)")
             with open(path, "wb") as f:
-                f.write(b"\xff" * 4096)
+                f.truncate(imagecli.MIN_FLASH)
             return True
 
         def load(path, serial=None, **k):
@@ -249,8 +254,8 @@ class Apply(ImageCase):
         self.assertIn("firmware  1450 KB -> 1458 KB (+8 KB)", out)
         self.assertIn("drivers      out -> in", out)
         self.assertIn("All 1 package from before are installed", out)
-        self.assertIn("rpc restore " + os.path.join(self.backups, zipname), out)
-        self.assertIn("picotool load " + os.path.join(self.backups, zipname[:-4] + ".bin") +
+        self.assertIn("rpc restore " + quote(os.path.join(self.backups, zipname)), out)
+        self.assertIn("picotool load " + quote(os.path.join(self.backups, zipname[:-4] + ".bin")) +
                       " --ser E6625C05E7  then  picotool reboot --ser E6625C05E7", out)
 
     def test_a_failed_backup_stops_it(self):
@@ -277,6 +282,12 @@ class Apply(ImageCase):
         self.assertEqual(rc, 1)
         self.assertEqual(self.events, ["backup", "touch", "bootsel", ("save", "E6625C05E7"), "reboot"])
         self.assertIn("Nothing was written", err)
+
+    def test_a_short_dump_counts_as_failed(self):
+        rc, out, err = self.apply(save_fails="short")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.events, ["backup", "touch", "bootsel", ("save", "E6625C05E7"), "reboot"])
+        self.assertIn("not a whole flash", err)
 
     def test_no_picotool_stops_before_the_reset(self):
         rc, out, err = self.apply(picotool=False)

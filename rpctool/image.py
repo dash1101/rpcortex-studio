@@ -278,6 +278,23 @@ def _covered(n, group, std):
     return any(g in group and g not in std and n in _closure_up(g) for g in group)
 
 
+def _estimate(rows, image, std):
+    """An image's size against the standard image, in KB, from the measured figures:
+    what it lacks of the standard subtracted and what it has beyond it added, each
+    figure counted once (_covered). A feature with no figure counts as nothing."""
+    image = set(image)
+    total = 0
+    for sign, group in ((-1, [n for n in ORDER if n in std and n not in image]),
+                        (1, [n for n in ORDER if n in image and n not in std])):
+        for n in group:
+            if _covered(n, group, std):
+                continue
+            fig = rows[n]["flash_kb"] if n in rows else None
+            if fig is not None:
+                total += sign * fig
+    return total
+
+
 def plan(snap, with_=(), without=()):
     """What the image would be with these changes to the one on the board.
 
@@ -356,21 +373,15 @@ def plan(snap, with_=(), without=()):
     removed = [n for n in cur if n not in want]
     std = set(standard(board)) if board in ALL_BOARDS else set()
 
-    # What changes, each counted once (_covered).
-    delta = 0
-    unmeasured = []
-    for sign, group in ((-1, removed), (1, added)):
-        for n in group:
-            if _covered(n, group, std):
-                continue
-            fig = rows[n]["flash_kb"] if n in rows else None
-            if fig is None:
-                unmeasured.append(n)
-            else:
-                delta += sign * fig
-            if sign > 0 and n in rows and rows[n]["too_big"]:
-                warnings.append("{} was measured as too big for this board's slot beside the "
-                                "standard image.".format(n))
+    # Each figure is against the standard image, so both images are estimated from
+    # there and the difference taken: a change on a board whose image is not the
+    # standard one then counts only what really changes (_estimate).
+    delta = _estimate(rows, wanted, std) - _estimate(rows, cur, std)
+    unmeasured = [n for n in removed + added if n not in rows or rows[n]["flash_kb"] is None]
+    for n in added:
+        if n in rows and rows[n]["too_big"]:
+            warnings.append("{} was measured as too big for this board's slot beside the "
+                            "standard image.".format(n))
     if unmeasured:
         warnings.append("No figure for {}: left out of the estimate.".format(", ".join(unmeasured)))
 
@@ -400,7 +411,7 @@ def plan(snap, with_=(), without=()):
             "note": ESTIMATE_NOTE}
 
 
-def build_command(board, w, wo, source="<RPCortex checkout>"):
+def build_command(board, w, wo, source="path/to/RPCortex"):
     """The `rpc image build` line for an image with these changes to the standard one."""
     parts = ["rpc", "image", "build", "--source", source, "--board", board]
     if w:

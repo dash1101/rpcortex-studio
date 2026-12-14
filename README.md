@@ -524,15 +524,18 @@ Wi-Fi's figure holds Bluetooth's and SSH's. Firmware from before the board print
 firmware's size shows the features without the bar. `--json` prints what the board said.
 
 `plan` takes changes to the image on the board. Asking for a feature brings what it needs, and
-leaving one out takes what needs it, each named. It adds up the figures, counting each change
-once, and compares the result with the slot, the slot changing too when the big slot
+leaving one out takes what needs it, each named. Since every figure is against the standard
+image, it estimates both images from there (a figure that holds another counted once) and takes
+the difference, so a change to a board already on another image counts only what changes. It
+compares the result with the slot, the slot changing too when the big slot
 (`bigslot`, Pico W) comes or goes. The answer is an estimate from the measured table, not a
 build, and says so; an image over the slot, an unknown name, a feature the board cannot have
 and a requirement left out are errors (status 1). It ends with the `build` line for that image.
 
 `build` runs `tools/release.py image` in a checkout of the RPCortex repository (`--source`, or
 `$RPCORTEX_SOURCE`), which needs the ARM toolchain and the pico-sdk, shows its output as it
-comes and names the image it made. Its `--with` and `--without` are changes to the board's
+comes and names the image it made. With `$RPCORTEX_SOURCE` set, `--source` can be left out of
+the line `plan` and the Image tab print, where it reads `path/to/RPCortex`. Its `--with` and `--without` are changes to the board's
 standard image, as `build.sh` takes them (`plan` prints them in that form). `--board` defaults
 to the board plugged in.
 
@@ -542,8 +545,8 @@ to the board plugged in.
    networks, the accounts, the device key and the SSH host key, read with sudo) in a zip, which
    is opened again and every file checked against the SHA-256 in its manifest;
 2. its whole flash, firmware and filesystem together: the board is reset into BOOTSEL and
-   `picotool save --all` reads it into a `.bin`, selected by the board's USB serial number, with
-   its SHA-256 written beside it (`<file>.bin.sha256`). An ESP32-S3 is read with esptool's
+   `picotool save --all` reads it into a `.bin`, selected by the board's USB serial number and
+   refused if it is under 2 MB or not whole 4 KB sectors, with its SHA-256 written beside it (`<file>.bin.sha256`). An ESP32-S3 is read with esptool's
    `read-flash` instead.
 
 Both go to `~/.rpcortex/backups` (`--backup-dir` elsewhere), named by the board's serial number

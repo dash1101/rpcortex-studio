@@ -281,7 +281,7 @@ export function imagePane(ctx) {
   $("#img-copy").addEventListener("click", async () => {
     const t = $("#img-cmd").textContent;
     if (!t) return;
-    try { await navigator.clipboard.writeText(t); ctx.toast("Copied. Run it in a terminal, with --source naming an RPCortex checkout."); }
+    try { await navigator.clipboard.writeText(t); ctx.toast("Copied. Run it in a terminal, with path/to/RPCortex changed to a checkout of RPCortex."); }
     catch (e) { ctx.toast("Select the command and copy it."); }
   });
 

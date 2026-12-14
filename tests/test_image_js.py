@@ -30,7 +30,7 @@ def deno_eval(code):
 
 CASES = [((), ()), (("drivers",), ()), ((), ("wifi",)), (("audio",), ("blelink",)), ((), ("big",)),
          (("peripherals", "top"), ()), (("warp",), ()), (("blelink",), ("bluetooth",)), (("ssh",), ("ssh",)),
-         (("scan",), ("drivers",))]
+         (("scan",), ("drivers",)), ((), ("btaudio",)), ((), ("bluetooth",)), (("bluetooth",), ("ssh",))]
 
 
 class SameAsPython(unittest.TestCase):
@@ -41,7 +41,10 @@ class SameAsPython(unittest.TestCase):
         self.assertEqual(got["m"], json.loads(json.dumps(image.MODULES)))
 
     def test_plans(self):
-        for text in (PICO_W, PICO2_W_OLD):
+        nobt = PICO2_W_OLD
+        for n in ("bluetooth", "blelink", "btclassic", "btaudio"):
+            nobt = nobt.replace("  {:<12} in ".format(n), "  {:<12} out".format(n))
+        for text in (PICO_W, PICO2_W_OLD, nobt):
             code = ("import * as I from './js/image.js'; const s = I.parseFeatures({}); "
                     "console.log(JSON.stringify({{snap: s, plans: {}.map(([w, wo]) => I.plan(s, w, wo))}}))"
                     .format(json.dumps(text), json.dumps([list(map(list, c)) for c in CASES])))

@@ -304,6 +304,9 @@ def have_picotool():
     return bool(shutil.which("picotool"))
 
 
+MIN_FLASH = 2 * 1024 * 1024
+
+
 def dump_and_write(ctx, a, port, serial, uf2_path, bin_path):
     """BOOTSEL, the whole flash into `bin_path`, then the image, all with picotool and
     only on the board with `serial`. Returns {"ok", "sha", "bin"}."""
@@ -322,6 +325,10 @@ def dump_and_write(ctx, a, port, serial, uf2_path, bin_path):
     try:
         if not _flash.picotool_save(bin_path, serial=serial):
             raise RpcError("picotool is not installed")
+        size = os.path.getsize(bin_path)
+        # Every board here has 2 MB of flash or more, read in whole 4 KB sectors.
+        if size < MIN_FLASH or size % 4096:
+            raise RpcError("picotool saved {} bytes, which is not a whole flash".format(size))
         sha = _image.sha256_file(bin_path)
         _write_sha(bin_path, sha)
         out("Copied the whole flash ({}) to {}; sha256 {}.".format(

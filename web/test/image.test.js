@@ -67,7 +67,7 @@ test("plan: each figure counted once, what comes and goes with a change", () => 
   p = plan(s, [], ["wifi"]);
   eq(p.removed, ["wifi", "bluetooth", "btclassic", "btaudio", "ssh"]);
   eq(p.taken, ["bluetooth", "btclassic", "btaudio", "ssh"]);
-  eq(p.delta_kb, -(451 + 45));
+  eq(p.delta_kb, -(451 - 16 + 45)); // this image has no Bluetooth link already
   eq(p.variant, "nowifi-drv-big");
   eq(p.without_args, ["wifi"]);
   p = plan(parseFeatures(OLD), [], ["btclassic"]);
@@ -94,7 +94,7 @@ test("names, variants and the build line", () => {
   eq(standard("pico_w"), ["wifi", "bluetooth", "blelink", "ssh", "sd"]);
   eq(variant("pico_w", ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "sd", "drivers", "bigslot"]), "noble-bta-drv-big");
   eq(buildArgs("pico2_w", ["wifi", "ssh", "sd", "peripherals", "tabs", "drivers"]), { with: ["drivers"], without: ["bluetooth", "tunnel"] });
-  eq(buildCommand("pico_w", ["drivers"], ["sd"]), "rpc image build --source <RPCortex checkout> --board pico_w --with drivers --without sd");
+  eq(buildCommand("pico_w", ["drivers"], ["sd"]), "rpc image build --source path/to/RPCortex --board pico_w --with drivers --without sd");
 });
 
 test("zip: what is written reads back, and damage is seen", async () => {
