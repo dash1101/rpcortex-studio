@@ -19,7 +19,7 @@ export const POLL_MS = 4000;
 export function imagePane(ctx) {
   const { el, ask, human, explain } = ctx;
   const $ = (s) => document.querySelector(s);
-  const I = { open: false, timer: null, busy: false, snap: null, toggles: {}, backup: null, reading: null };
+  const I = { open: false, timer: null, busy: false, snap: null, toggles: {}, backup: null, reading: null, key: null, drawnOpen: null };
 
   const error = (e) => ctx.showError("image", e);
   const name = (b) => BOARD_NAMES[b] || b;
@@ -28,11 +28,16 @@ export function imagePane(ctx) {
 
   async function refresh() {
     const link = ctx.link();
-    if (!link) { I.snap = null; render(); return; }
+    if (!link) { I.snap = null; I.key = null; render(); return; }
     if (!I.reading) I.reading = readSnapshot(link).finally(() => { I.reading = null; });
     const snap = await I.reading;
     if (!snap) throw new RpcError("This firmware has no 'features' command, which says what its image holds. The Firmware tab updates it.");
     if (I.snap && I.snap.board !== snap.board) I.toggles = {};
+    // Drawn again only when the board says something new, so a switch keeps the focus.
+    const key = JSON.stringify(snap);
+    if (key === I.key && I.drawnOpen === I.open) return;
+    I.key = key;
+    I.drawnOpen = I.open;
     I.snap = snap;
     render();
   }
@@ -110,8 +115,8 @@ export function imagePane(ctx) {
     if (s.pending) meta.append(el("span", { class: "sub" }, `The ${s.pending.variant} image (${s.pending.version}) waits for a restart; 'sudo features cancel' forgets it.`));
 
     const why = {};
-    for (const n of p.brought) why[n] = "comes with what needs it";
-    for (const n of p.taken) why[n] = "goes with what it needs";
+    for (const n of p.brought) why[n] = `needed by ${p.added.find((g) => requiresOf(g).includes(n)) || "what is added"}`;
+    for (const n of p.taken) why[n] = `goes with ${requiresOf(n).find((r) => p.removed.includes(r) && !p.taken.includes(r)) || "what it needs"}`;
     for (const r of bySize(s.features)) {
       const want = p.wanted.includes(r.name);
       const sw = el("button", { class: "chk" + (want !== r.in ? " changed" : ""), role: "switch", "aria-checked": String(want),
