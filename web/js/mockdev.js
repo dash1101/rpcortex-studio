@@ -99,6 +99,22 @@ function b64(bytes) {
   return btoa(s);
 }
 
+// A Pico 2 W's standard image as `features` prints it, in its format; the figures are
+// illustrative, for the demo and the tests, not a measurement.
+export const FEATURES_TABLE = "  Image \x1b[36mstandard\x1b[0m (pico2_w). Each feature's cost:\n" +
+  "  Firmware 1455 KB of a 1536 KB slot (81 KB free); files 1792 KB.\n" +
+  "                      flash    RAM\n" +
+  [["wifi", "in", "531 KB", "78 KB", "Wi-Fi"], ["bluetooth", "in", "151 KB", "19 KB", "Bluetooth"],
+    ["blelink", "in", "16 KB", "2 KB", "Studio over Bluetooth"], ["btclassic", "in", "50 KB", "5 KB", "Bluetooth Classic"],
+    ["btaudio", "in", "38 KB", "-", "Bluetooth audio"], ["ssh", "in", "64 KB", "9 KB", "SSH"],
+    ["tunnel", "in", "5 KB", "-", "Package networking"], ["sd", "in", "21 KB", "-", "microSD"],
+    ["peripherals", "in", "30 KB", "-", "Add-on drivers"], ["tabs", "in", "19 KB", "2 KB", "Tabs"],
+    ["drivers", "out", "8 KB", "-", "Drivers (too big here)"], ["devpkgs", "out", "-", "-", "Development packages"],
+    ["top", "in", "13 KB", "9 KB", "top (system) (module)"], ["fetch", "in", "9 KB", "6 KB", "fetch (system) (module)"],
+    ["settings", "out", "11 KB", "8 KB", "settings (system) (module)"]]
+    .map(([n, s, f, r, t]) => `  ${n.padEnd(12)} \x1b[${s === "in" ? 32 : 90}m${s.padEnd(4)}\x1b[0m ${f.padStart(7)} ${r.padStart(6)}  ${t}\n`).join("") +
+  "  \x1b[90mMeasured at build 1118 (0d1c2b3a); a figure includes what needs it.\x1b[0m\n";
+
 export class MockDevice {
   constructor({ link = true, login = false, crlf = true, noise = 0, board = "pico2_w", user = "root",
                 proto = 2, os = "v2.01-beta", build = "554", network = true, manifest = null,
@@ -115,6 +131,9 @@ export class MockDevice {
     // What `ver` lists as the image's features (a string, as the firmware prints it);
     // null is firmware from before the Features line.
     this.features = "wifi bluetooth ssh tunnel sd peripherals tabs";
+    // What `features` prints (featurescmd.cpp), or null for firmware without it.
+    this.featuresTable = FEATURES_TABLE;
+    this.featureCancels = 0;
     // The update: `manifest` is latest.json as the device would fetch it;
     // `network` is whether Wi-Fi is up (a board without a radio never has it).
     this.radio = BOARD_RADIO[board] !== false;
@@ -497,6 +516,18 @@ export class MockDevice {
         return 0;
       }
       case "update": return this.update(a);
+      case "features": {
+        // featurescmd.cpp's table; null: firmware from before the command.
+        if (this.featuresTable === null) { this.err("'features' is not a command or executable file."); return 1; }
+        if (a[1] === "cancel") {
+          if (!this.elevated) { this.err("'features cancel' needs sudo."); return 1; }
+          this.featureCancels++;
+          this.ok("Nothing will change at the next restart.");
+          return 0;
+        }
+        this.out(this.featuresTable);
+        return 0;
+      }
       case "ver":
         this.out(`RPCortex ${this.os}  (Vela II)\nCommit: 0000000  (dev)  [C++ native]\nGCC 13.2.1   Platform: ${this.board} (arm)\n`);
         if (this.features !== null) this.out(`Features: ${this.features}\n`);
