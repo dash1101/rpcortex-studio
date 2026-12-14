@@ -27,7 +27,9 @@ class MainActivity : ComponentActivity() {
             when (intent.action) {
                 ACTION_PERMISSION -> {
                     val dev = intent.usbDevice()
-                    if (dev != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) session.connect(dev)
+                    val ok = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    if (dev != null && UsbPicoboot.isBootsel(dev)) session.bootselPermission(dev, ok)
+                    else if (dev != null && ok) session.connect(dev)
                     else session.say("Android did not allow the app to use the board.", Session.Kind.WARN)
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> session.scan()

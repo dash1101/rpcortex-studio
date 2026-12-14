@@ -242,6 +242,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
         }
         WifiBox(s)
         AddressBox(s)
+        BootselBox(s)
         if (BuildConfig.DEBUG) {
             var addr by remember { mutableStateOf("10.0.2.2:7777") }
             LegendBox("debug: a console relayed over tcp") {
@@ -846,5 +847,35 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
                 }
             }
         }
+    }
+}
+
+/** A board in BOOTSEL (no RPCortex on it, or plugged in while holding the button): write a .uf2 to it. */
+@Composable private fun BootselBox(s: Session) {
+    val p = LocalPalette.current
+    var chosen by remember { mutableStateOf<Pair<android.hardware.usb.UsbDevice, Uri>?>(null) }
+    var forBoard by remember { mutableStateOf<android.hardware.usb.UsbDevice?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val b = forBoard; if (uri != null && b != null) chosen = b to uri
+    }
+    LegendBox("boards in bootsel", right = "${s.bootsel.size}") {
+        if (s.bootsel.isEmpty()) Note("A board plugged in while its BOOTSEL button is held, or with no RPCortex on it, shows up here, and a " +
+            "firmware image (.uf2) from the phone can be written to it. This is how a blank Pico gets RPCortex.")
+        for (b in s.bootsel) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Square(p.warn, modifier = Modifier.padding(end = 10.dp))
+                Column(Modifier.weight(1f)) {
+                    Txt(if (b.productId == UsbPicoboot.PID_RP2350) "RP2350 in BOOTSEL" else "RP2040 in BOOTSEL", bold = true, maxLines = 1)
+                    Txt(b.deviceName, color = p.muted, size = 12.sp, maxLines = 1)
+                }
+                TuiButton("write a .uf2", kind = Kind.GO, enabled = s.busy == null) { forBoard = b; pick.launch(arrayOf("*/*")) }
+            }
+        }
+        if (s.bootsel.isNotEmpty()) Note("The image must be for this chip; it is checked before anything is erased. Only the image's own " +
+            "range is written, read back and compared, and the board restarts into it. Files on the board are kept.")
+    }
+    chosen?.let { (b, uri) ->
+        Confirm("Write ${displayName(LocalContext.current, uri) ?: "this file"} to the board in BOOTSEL? Its firmware is replaced; files are kept.",
+            yes = "write", danger = true, onYes = { s.flashBootsel(b, uri); chosen = null }, onNo = { chosen = null })
     }
 }

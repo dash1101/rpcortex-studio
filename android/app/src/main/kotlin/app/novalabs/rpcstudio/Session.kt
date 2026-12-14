@@ -13,6 +13,7 @@ import app.novalabs.rpcstudio.link.BoardSettings
 import app.novalabs.rpcstudio.link.SshAuth
 import app.novalabs.rpcstudio.link.SshShell
 import app.novalabs.rpcstudio.term.TerminalSession
+import app.novalabs.rpcstudio.flash.PicobootFlasher
 import app.novalabs.rpcstudio.link.Device
 import app.novalabs.rpcstudio.link.DeviceGone
 import app.novalabs.rpcstudio.link.Entry
@@ -67,6 +68,9 @@ class Session(app: Application) : AndroidViewModel(app) {
     var keepScreenOn by mutableStateOf(prefs.getBoolean("keep_screen_on", true)); private set
     var checkAtStart by mutableStateOf(prefs.getBoolean("check_at_start", true)); private set
     var boards by mutableStateOf<List<UsbDevice>>(emptyList()); private set
+    /** Boards in BOOTSEL (the boot ROM's own USB mode), which have no RPCortex to talk to but can be written. */
+    var bootsel by mutableStateOf<List<UsbDevice>>(emptyList()); private set
+    private var pendingFlash: Pair<UsbDevice, Uri>? = null
 
     // Files
     var cwd by mutableStateOf("/"); private set
@@ -97,7 +101,7 @@ class Session(app: Application) : AndroidViewModel(app) {
     fun chooseKeepScreenOn(on: Boolean) { keepScreenOn = on; prefs.edit().putBoolean("keep_screen_on", on).apply() }
     fun chooseCheckAtStart(on: Boolean) { checkAtStart = on; prefs.edit().putBoolean("check_at_start", on).apply() }
 
-    fun scan() { boards = UsbTransport.boards(usb) }
+    fun scan() { boards = UsbTransport.boards(usb); bootsel = UsbPicoboot.boards(usb) }
 
     // --- connecting ---------------------------------------------------------------------
 
@@ -206,6 +210,50 @@ class Session(app: Application) : AndroidViewModel(app) {
     fun refreshStatus() = job("reading the status") { d ->
         val s = Parse.status(d.exec(Parse.STATUS_LINE).text)
         post { status = s }
+    }
+
+    // --- flashing a board in BOOTSEL ----------------------------------------------------------
+
+    /**
+     * Write the UF2 image at [uri] to a board in BOOTSEL over PICOBOOT, sector by sector, with a read
+     * back, then restart it. Only the image's own range is written; the filesystem is left alone.
+     * DEVICE-UNCONFIRMED on a phone and on a board: the protocol is tested against a model of the boot
+     * ROM, the USB side is not. Asks Android for permission first if the app has none.
+     */
+    fun flashBootsel(device: UsbDevice, uri: Uri) {
+        if (busy != null) return
+        if (!usb.hasPermission(device)) {
+            pendingFlash = device to uri
+            val app = getApplication<Application>()
+            val flags = if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
+            val pi = android.app.PendingIntent.getBroadcast(app, 0,
+                android.content.Intent(MainActivity.ACTION_PERMISSION).setPackage(app.packageName), flags)
+            usb.requestPermission(device, pi)
+            return
+        }
+        post { busy = "writing the image"; progress = null }
+        worker.execute {
+            var pipe: UsbPicoboot? = null
+            try {
+                val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw RpcError("Could not read the file.")
+                pipe = UsbPicoboot(usb, device)
+                val img = PicobootFlasher.flash(pipe, bytes) { done, total -> prog(done.toLong(), total.toLong()) }
+                post { say("Written: ${img.chip ?: "the image"}, ${img.blocks - img.skipped} blocks. The board restarts into it.", Kind.OK); scan() }
+            } catch (e: Exception) {
+                post { say(e.message ?: e.toString(), Kind.ERR) }
+            } finally {
+                try { pipe?.close() } catch (_: Exception) { }
+                post { busy = null; progress = null }
+            }
+        }
+    }
+
+    /** Android answered the permission request that [flashBootsel] made. */
+    fun bootselPermission(device: UsbDevice, granted: Boolean) {
+        val p = pendingFlash; pendingFlash = null
+        if (p == null || p.first.deviceName != device.deviceName) return
+        if (granted) flashBootsel(device, p.second) else say("Android did not allow the app to use the board.", Kind.WARN)
     }
 
     // --- terminal ---------------------------------------------------------------------------
