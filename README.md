@@ -59,7 +59,7 @@ python3 rpc.py info          # or: python3 -m rpctool info
 ## The desktop app
 
 `web/` is the device tool as a page: Home, Connect, Terminal, Files, Run, Packages,
-Firmware, Device and Settings, over the same link protocol (`web/js/link.js`), drawn
+Firmware, Device, Image and Settings, over the same link protocol (`web/js/link.js`), drawn
 the way Orbit is (titled boxes, a rail of tiles, a status line, and Orbit's themes). In Chrome or
 Edge it uses Web Serial; the RPCortex site serves a copy
 (`tools/sync-studio.sh` in the site's repository copies it from here, to rpc.novalabs.app/studio/).
@@ -475,6 +475,7 @@ Ctrl+C.
 | `log` | `rpc log` prints the device's log (`logdump`). |
 | `ps` | `rpc ps` lists its tasks. |
 | `flash` | `rpc flash out/rpcortex-v2-pico2_w.uf2` resets the board into BOOTSEL (by opening the port at 1200 baud), waits for its drive, checks the image is for that chip, and copies it on. The firmware is replaced and the files are kept. `rpc flash latest` downloads the board's image from the latest release instead and checks it against the release's SHA-256 first: the `.uf2` for a Pico, and for an ESP32-S3 the whole-flash `.factory.bin`, written at offset 0 with esptool after a backup. Which board is worked out from what is plugged in, or given with `--board`; `--releases` reads the release from another URL or a folder. |
+| `image` | `rpc image show` draws the board's flash and each feature of its image; `plan`, `build` and `apply` make and put on another one ([below](#custom-images)). |
 | `esp` | ESP32 boards, through esptool (`pip install esptool`; the standalone programs have it built in): `rpc esp info` names the chip, flash, PSRAM and MAC; `rpc esp backup` saves the whole flash to `~/.rpcortex/backups`; `rpc esp flash image.bin` writes an image, and `rpc esp flash` alone writes the latest release's. `rpc flash image.bin` does the same when the file is an ESP image, and either way a board with no backup on this computer is backed up first (`--no-backup` skips it) and an image for another ESP chip is refused. `rpc ports` lists ESP32 boards beside the Picos. |
 | `web` | `rpc web` opens the browser tool on the RPCortex site. `--dir web` serves a local copy (this repository's web folder) on http://localhost:8765 instead (`--port` picks another port). |
 | `watch` | `rpc watch "meminfo" --every 5` runs a command again and again until Ctrl+C. |
@@ -499,6 +500,86 @@ is checked end to end: the device compares the SHA-256 of what it wrote, and
 Paths with spaces or non-ASCII characters work as they are; quote them for
 your own shell. `rm` refuses a name containing `*`, which the device would
 treat as a wildcard.
+
+## Custom images
+
+A board's firmware is built with or without each feature (Wi-Fi, Bluetooth, SSH, microSD, the
+add-on drivers and the rest; the RPCortex repository's `tools/features.py` has the list), and the
+board says which it has: `features` on the board, or `rpc image show` here.
+
+```
+rpc image show                       the flash and every feature, largest first
+rpc image show --watch               the same, looked at again every 3 s until Ctrl+C
+rpc image plan --without bluetooth --with drivers
+rpc image build --source ../RPCortex --without bluetooth --with drivers
+rpc image apply ../RPCortex/out/rpcortex-v2-pico2_w-nobt-drv.uf2
+```
+
+`show` draws the firmware against its slot and the filesystem's use as two bars, then each
+feature, in or out of this image, with the flash and RAM it costs on this board, largest first,
+and the features that are packages (modules, which `sudo features add` installs with no new
+image). The figures are the board's own table, measured by the OS's tools at the build the
+output names, each against the board's standard image, and each including what needs it:
+Wi-Fi's figure holds Bluetooth's and SSH's. Firmware from before the board printed its
+firmware's size shows the features without the bar. `--json` prints what the board said.
+
+`plan` takes changes to the image on the board. Asking for a feature brings what it needs, and
+leaving one out takes what needs it, each named. It adds up the figures, counting each change
+once, and compares the result with the slot, the slot changing too when the big slot
+(`bigslot`, Pico W) comes or goes. The answer is an estimate from the measured table, not a
+build, and says so; an image over the slot, an unknown name, a feature the board cannot have
+and a requirement left out are errors (status 1). It ends with the `build` line for that image.
+
+`build` runs `tools/release.py image` in a checkout of the RPCortex repository (`--source`, or
+`$RPCORTEX_SOURCE`), which needs the ARM toolchain and the pico-sdk, shows its output as it
+comes and names the image it made. Its `--with` and `--without` are changes to the board's
+standard image, as `build.sh` takes them (`plan` prints them in that form). `--board` defaults
+to the board plugged in.
+
+`apply` writes nothing until two copies exist, both read back:
+
+1. the board's files, its packages and its system settings (the registry with the saved Wi-Fi
+   networks, the accounts, the device key and the SSH host key, read with sudo) in a zip, which
+   is opened again and every file checked against the SHA-256 in its manifest;
+2. its whole flash, firmware and filesystem together: the board is reset into BOOTSEL and
+   `picotool save --all` reads it into a `.bin`, selected by the board's USB serial number, with
+   its SHA-256 written beside it (`<file>.bin.sha256`). An ESP32-S3 is read with esptool's
+   `read-flash` instead.
+
+Both go to `~/.rpcortex/backups` (`--backup-dir` elsewhere), named by the board's serial number
+and the time in UTC. If either copy fails, nothing is written and a board already in BOOTSEL is
+restarted into the firmware it had; `--force` goes on regardless, and also writes an image whose
+board or chip does not match. A switch `sudo features add|remove` left waiting for a restart is
+forgotten first (`sudo features cancel`), since it would otherwise replace the new image at the
+next restart. Then the image is written (picotool, still in BOOTSEL; or esptool), the board's
+console is awaited, the build's system packages are seen to as after `rpc flash`, and the
+features before and after are compared. A package the backup holds that is no longer installed
+is installed again from the backup (`--no-restore-packages` leaves it). Last, it prints the
+copies and the command that puts each back:
+
+```
+rpc restore <backup>.zip                                  files, packages and settings
+picotool load <backup>.bin --ser <serial>, then picotool reboot --ser <serial>
+                                                          the whole flash, from BOOTSEL
+rpc esp flash <backup>.bin --offset 0                     the whole flash of an ESP32-S3
+```
+
+`--no-flash-dump` skips the second copy (for a computer without picotool) and writes through
+the BOOTSEL drive as `rpc flash` does. The order (both copies before any write, a failed copy
+stopping it) is tested with picotool, esptool and the BOOTSEL reset replaced by recorders;
+none of it has yet run against a board.
+
+The Image tab of the desktop app and the browser tool draws the same view, read again every
+4 seconds while the tab is open. Each feature has a switch; the plan for the switches set is
+shown beside the current image, with the `rpc image build` line to copy, since building needs
+the toolchain on a computer set up for it. **Back up** saves the files, packages and settings as
+a zip in the same layout, which `rpc restore` takes, after reading it back. **Write an image**
+takes a `.uf2` only after such a backup of this board in this session, checks the image's chip
+and board against the board, and writes it through BOOTSEL as the Firmware tab does; afterwards
+it compares the features and offers to install again, from the backup, any package that went.
+A page cannot read a board's whole flash, so the tab points at `rpc image apply` for that copy.
+A browser does not report where a download went, so after a backup there it says to check the
+downloads folder. An ESP32-S3 is written with `rpc image apply` only.
 
 ## The TUI
 
