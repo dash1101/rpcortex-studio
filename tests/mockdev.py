@@ -301,6 +301,8 @@ class MockDevice(object):
         self.door = 0                 # 0 idle, 1 after 0x1E, 2 dropping to the line end
         self.typed_stray = []         # what the door dropped
         self.installed = {"greet": "1.0"}
+        self.features_text = None     # what `features` prints (None: no such command)
+        self.feature_cancels = 0
         self.fs = MockFS(capacity)
         self._seed_files()
 
@@ -843,6 +845,20 @@ class MockDevice(object):
         self.out_info("Filesystem")
         self.out("  Total : {} KB\n  Used  : {} KB  ({}%)\n  Free  : {} KB\n".format(
             total, used, used * 100 // max(total, 1), total - used))
+
+    def c_features(self, a):
+        # The image's table (featurescmd.cpp); None: firmware from before the command.
+        if self.features_text is None:
+            self.out_err("'features' is not a command or executable file.")
+            return 1
+        if len(a) > 1 and a[1] == "cancel":
+            if not self.elevated:
+                self.out_err("'features cancel' needs sudo.")
+                return 1
+            self.feature_cancels += 1
+            self.out_ok("Nothing will change at the next restart.")
+            return 0
+        self.out(self.features_text)
 
     def c_ps(self, a):
         self.out("  PID  STATE  CORE  NAME\n    1  wait   0     init\n    2  run    0     shell\n"

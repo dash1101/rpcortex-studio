@@ -211,6 +211,32 @@ def picotool_load(uf2_path, runner=None, which=None, serial=None):
     return True
 
 
+def picotool_save(bin_path, runner=None, which=None, serial=None):
+    """`picotool save --all <file.bin>`: the whole flash of a board in BOOTSEL (the
+    firmware, the filesystem and everything else) into one file, which `picotool load
+    <file.bin>` (at 0x10000000, picotool's default for a .bin) puts back. False when
+    picotool is not installed; raises when it is and fails. The board stays in BOOTSEL."""
+    which = which or shutil.which
+    runner = runner or _quiet
+    tool = which("picotool")
+    if not tool:
+        return False
+    sel = ["--ser", serial] if serial else []
+    if runner([tool, "save", "--all"] + sel + [bin_path]) != 0:
+        raise RpcError("picotool save failed (see above)")
+    return True
+
+
+def picotool_reboot(runner=None, which=None, serial=None):
+    """Restart a board in BOOTSEL into its firmware. Whether it worked."""
+    which = which or shutil.which
+    runner = runner or _quiet
+    tool = which("picotool")
+    if not tool:
+        return False
+    return runner([tool, "reboot"] + (["--ser", serial] if serial else [])) == 0
+
+
 IMAGE_MARKER = b"RPCORTEX-IMAGE board="
 
 

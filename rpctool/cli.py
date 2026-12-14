@@ -1372,6 +1372,12 @@ def _system_packages(ctx, port):
                  "shows where they stand.".format(e))
 
 
+def cmd_image(ctx, a):
+    """rpc image show | plan | build | apply (imagecli.py)."""
+    from . import imagecli
+    return imagecli.run(ctx, a)
+
+
 def cmd_web(ctx, a):
     d = _web.find_web_dir(a.dir)
     if d is None:
@@ -1651,6 +1657,56 @@ def build_parser():
                    help="flash latest: do not wait for the board's port to come back")
     p.add_argument("--offset", default=None, help="flash: where the image goes")
     p.add_argument("--no-backup", action="store_true", help="flash: do not back the board up first")
+
+    p = add("image", cmd_image, "custom images: the flash and each feature of the image on the "
+            "board (show), another one estimated (plan), built from an RPCortex checkout (build), "
+            "and put on the board after backing it up (apply)")
+    isub = p.add_subparsers(dest="action", metavar="<show|plan|build|apply>")
+    isub.required = True
+
+    def iadd(name, help_):
+        q = isub.add_parser(name, help=help_, description=help_, parents=[common])
+        return q
+
+    def feature_lists(q, against):
+        q.add_argument("--with", dest="with_", action="append", default=[], metavar="A,B",
+                       help="features to add, {} (repeat, or a comma list)".format(against))
+        q.add_argument("--without", action="append", default=[], metavar="C,D",
+                       help="features to leave out, {}".format(against))
+
+    q = iadd("show", "the board's flash (the firmware against its slot, the files) and each "
+                     "feature, in or out, largest first")
+    q.add_argument("--watch", type=float, nargs="?", const=3.0, default=None, metavar="SECONDS",
+                   help="look again every few seconds (default 3) until Ctrl+C")
+    q.add_argument("-c", "--count", type=int, default=0, help="with --watch: stop after this many")
+    q.add_argument("--json", action="store_true", help="what the board said, as JSON")
+    q = iadd("plan", "estimate the image with these changes to the one on the board, from the "
+                     "board's measured table, against its slot")
+    feature_lists(q, "to the image on the board")
+    q = iadd("build", "build an image from a checkout of the RPCortex repository "
+                      "(tools/release.py image; needs the ARM toolchain and the pico-sdk)")
+    q.add_argument("--source", default=None, metavar="DIR",
+                   help="the RPCortex checkout (default: $RPCORTEX_SOURCE)")
+    q.add_argument("--board", default=None,
+                   help="pico2_w, pico2, pico_w, pico or esp32s3 (default: the board plugged in)")
+    feature_lists(q, "to the board's standard image, as build.sh takes them")
+    q = iadd("apply", "back the board up (files, packages, settings, and a copy of the whole "
+                      "flash), write an image, then show what changed")
+    q.add_argument("file", metavar="file.uf2|image.bin")
+    q.add_argument("--backup-dir", default=None, metavar="DIR",
+                   help="where the copies go (default: ~/.rpcortex/backups)")
+    q.add_argument("--no-flash-dump", action="store_true",
+                   help="no copy of the whole flash (it needs picotool, or esptool on an ESP32)")
+    q.add_argument("--force", action="store_true",
+                   help="write even if a copy failed or the image is for another board")
+    q.add_argument("--no-restore-packages", action="store_true",
+                   help="do not install again from the backup a package that is gone afterwards")
+    q.add_argument("--offset", default=None, help="ESP32: where the image goes")
+    q.add_argument("--wait", type=float, default=20.0, help="seconds to wait for BOOTSEL")
+    q.add_argument("--no-wait-port", action="store_true",
+                   help="do not wait for the board to come back, nor compare afterwards")
+    q.add_argument("--no-system", action="store_true",
+                   help="do not install the build's system packages afterwards")
 
     p = add("web", cmd_web, "serve the browser tool on localhost and open it", parent=no_port)
     p.add_argument("--port", dest="web_port", type=int, default=8765,
