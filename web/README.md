@@ -206,6 +206,7 @@ css/style.css      light and dark, from prefers-color-scheme
 js/link.js         the protocol client; no DOM, also runs in Node and Deno
 js/version.js      the device's version comparison, and where a device stands against a release
 js/updates.js      the Firmware tab: release files, the three ways to update, then the pane
+js/install.js      the Install box on the Firmware tab: what a USB id is, and what to offer for what is plugged in; no DOM
 js/files.js        the Files tab's logic: typed paths, what a double-click opens, the menu, and every write that asks before it replaces; no DOM
 js/themes.js       custom themes: the fourteen colour roles, copying a theme, which one is drawn; no DOM
 js/icons.js        the icon set: SVG path data for the rail and the Home tiles, in one place; drawn for this project
@@ -241,6 +242,9 @@ No dependencies and no browser. `os/host/run_all.sh` runs every file here.
 - `version.test.js`: every case in `os/host/repoindex_test.cpp`, the device's
   version string from each era's HELLO, and where a device stands against a
   release, including the v2.01 to v2.05 case and v2.00-beta, which needs no force.
+- `install.test.js`: what each USB id is, and the plan for no board, an older build, a Pico in
+  BOOTSEL, a Pico running something else, an RPCortex console, and an ESP32-S3. `tests/test_usb_ids.py`
+  keeps the ids equal to the command line tool's.
 - `updates.test.js`: the release files; checksums; which chip an image or a
   BOOTSEL drive is for; writing a `.uf2` to a pretend drive; over the air (sudo
   once, `--yes`, the restart, the version after it, the force case, no radio, no

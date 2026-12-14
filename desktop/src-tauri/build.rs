@@ -21,6 +21,8 @@ fn main() {
             "ssh_write",
             "ssh_close",
             "save_file",
+            "bootsel_drives",
+            "bootsel_write",
             "fix_serial_access",
             "startup_mark",
         ]),

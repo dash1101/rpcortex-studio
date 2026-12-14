@@ -71,7 +71,7 @@
           <button id="btn-disconnect" disabled>Disconnect</button>
           <label class="check"><input type="checkbox" id="show-all"> List every serial port</label>
         </div>
-        <p class="hint status-line" id="connect-status">Plug the board in with a data cable, then choose it. It is listed as RPCortex, or as a Pico.</p>
+        <p class="hint status-line" id="connect-status">Plug the board in with a data cable, then choose it. It is listed as RPCortex, a Pico or an ESP32.</p>
       </section>
 
       <section class="box" id="nocable-block"><h2 class="lg">without a cable</h2>
@@ -214,7 +214,11 @@
     <!-- Firmware -->
     <section class="pane" id="pane-firmware" role="tabpanel" aria-labelledby="tab-firmware" hidden>
       <div class="pane-error" id="firmware-error" role="alert" hidden></div>
-      <section class="box"><h1 class="lg">firmware</h1>
+      <section class="box" id="fw-install"><h1 class="lg">install</h1>
+        <div id="fw-install-body" aria-live="polite"></div>
+      </section>
+
+      <section class="box"><h2 class="lg">firmware</h2>
         <span class="lg lg-r"><button class="lnk" id="fw-refresh" data-fw>[ check again ]</button></span>
         <div class="fields" id="fw-board-row">
           <label>Board

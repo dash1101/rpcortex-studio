@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bootsel-drives"
+description = "Enables the bootsel_drives command without any pre-configured scope."
+commands.allow = ["bootsel_drives"]
+
+[[permission]]
+identifier = "deny-bootsel-drives"
+description = "Denies the bootsel_drives command without any pre-configured scope."
+commands.deny = ["bootsel_drives"]

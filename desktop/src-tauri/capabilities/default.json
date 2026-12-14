@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The one window's commands: serial ports, boards paired for Wi-Fi or found on the network, the settings, saving a file, and setting up serial access on Linux. Nothing else.",
+  "description": "The one window's commands: serial ports, boards paired for Wi-Fi or found on the network, the settings, saving a file, finding and writing to a Pico in BOOTSEL, and setting up serial access on Linux. Nothing else.",
   "windows": ["main"],
   "permissions": [
     "allow-serial-list",
@@ -22,6 +22,8 @@
     "allow-ssh-write",
     "allow-ssh-close",
     "allow-save-file",
+    "allow-bootsel-drives",
+    "allow-bootsel-write",
     "allow-fix-serial-access",
     "allow-startup-mark"
   ]

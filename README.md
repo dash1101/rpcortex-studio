@@ -546,6 +546,22 @@ flash.
 older than its own, so the Firmware screen says so, and its one update uses
 `--force`. After that, updates are offered as usual.
 
+**Install.** The top of the Firmware tab says what is plugged in and offers what fits. A board
+running an older build is offered the update (over the air, or sent from the computer). A Pico in
+BOOTSEL is found by its drive (the desktop app scans the mounted drives for `INFO_UF2.TXT`, which
+names the chip), and the `.uf2` is saved or written to the drive once the board is chosen
+(Pico 2 W or Pico 2 for an RP2350, Pico W or Pico for an RP2040). An ESP32-S3 with no RPCortex is
+told apart by its USB ids (Espressif's own, or the USB serial adapters ESP32 boards use) and is
+written with esptool, which the page does not speak: it offers the release's `.factory.bin` to
+save and the `rpc flash latest` command, which finds the board, backs it up and writes it. A Pico
+running something else is told to hold BOOTSEL while plugging it in. A browser sees only the
+ports it was given permission for and cannot see a drive, so there the screen offers the same
+saves and the existing drive picker; the desktop app sees both. The port chooser lists
+Raspberry Pi boards and the ESP32 ones; *List every serial port* still shows the rest. The ids are
+the command line tool's (`tests/test_usb_ids.py` keeps them equal). Whether the drive scan finds a
+real BOOTSEL drive on each system, and the write onto one, are DEVICE-UNCONFIRMED: no board in
+BOOTSEL was attached, and the tests use folders built the way desktops mount the drive.
+
 **Backup.** `B` on the Device screen backs up to a folder or a `.zip`, with
 switches for the packages and the system files, and says what it left out. `R`
 restores; with system files in the backup it names each one and asks whether to

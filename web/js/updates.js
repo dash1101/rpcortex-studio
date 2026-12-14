@@ -1,5 +1,6 @@
 // Firmware updates: what the latest release is, where this device stands
-// against it, and the three ways of getting it onto the board.
+// against it, the three ways of getting it onto the board, and the install box that
+// says which of them fits what is plugged in.
 //
 //   over the air     `sudo update online --yes` through link's EXEC; the
 //                    device downloads, checks and writes the image itself
@@ -13,6 +14,7 @@
 
 import { LinkError, RpcError, DigestError, sha256hex, stripAnsi } from "./link.js";
 import { verdict, deviceVersion, buildOf, versionCmp } from "./version.js";
+import { planInstall, FLASH_COMMAND } from "./install.js";
 
 export const RELEASES_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/";
 
@@ -642,10 +644,12 @@ export function firmwarePane(ctx) {
   async function show() {
     $("#fw-board").value = board();
     renderStatus();
+    renderInstall(true).catch(() => {});
     try { await load(false); } catch (e) { error(e); }
     renderStatus();
     renderNotes();
     renderBoards();
+    renderInstall(true).catch(() => {});
   }
 
   // --- the device coming back ---------------------------------------------------
@@ -941,11 +945,98 @@ export function firmwarePane(ctx) {
     } finally { busy(false); }
   }
 
+  // --- install -----------------------------------------------------------------------
+  //
+  // What is plugged in, and what to do about it (js/install.js decides; each button here is
+  // one of the ways above). Looked at again every few seconds while the tab is open, since a
+  // board in BOOTSEL comes and goes without the page being told.
+
+  async function writeToDetected(drive) {
+    const core = globalThis.__TAURI__ && globalThis.__TAURI__.core;
+    if (!core) throw new RpcError("Only the desktop app can write to a drive. Save the .uf2 and drag it there.");
+    busy(true);
+    try {
+      const u = await getUf2();
+      if (CHIP[u.board] !== drive.chip) throw new RpcError(`That drive is an ${drive.chip}, and the ${BOARD_NAMES[u.board] || u.board} image is for the ${CHIP[u.board]}. Choose the board that matches.`);
+      const go = await ask({
+        title: "Install RPCortex on this board?",
+        body: `The ${BOARD_NAMES[u.board] || u.board} image is written to the ${drive.chip} in BOOTSEL. Whatever program the board holds is replaced, and it restarts with RPCortex.`,
+        ok: "Install",
+      });
+      if (!go) return;
+      const steps = stepList(el, $("#fw-steps"), ["Write the .uf2", "Back again"]);
+      steps.start(0, "to the BOOTSEL drive");
+      // DEVICE-UNCONFIRMED: the write onto a real BOOTSEL drive; the command is tested on folders.
+      let gone;
+      try {
+        gone = await core.invoke("bootsel_write", u.data, { headers: { "x-drive": encodeURIComponent(drive.path) } });
+      } catch (e) { steps.fail(0, explain(e)); throw e; }
+      steps.done(0, gone ? "Written, and the drive went away as the board restarted." : "Written. The board restarts when it has the last block.");
+      steps.done(1, "Connect to it once it has restarted.");
+    } finally { busy(false); }
+  }
+
+  const INSTALL = { key: "", plan: null, drives: [], board: null, timer: null };
+
+  async function look() {
+    let ports = [], drives = [];
+    try { ports = (await ctx.ports()) || []; } catch (e) { /* no port list: the page says nothing is plugged in */ }
+    try { drives = (await ctx.drives()) || []; } catch (e) { /* no drive scan in a browser */ }
+    const h = hello();
+    const R = P.rel || {};
+    const entry = h ? manifestFor(R.manifest, h.board) : null;
+    return { ports, drives, hello: h, entry };
+  }
+
+  async function renderInstall(force) {
+    if (P.busy) return;
+    const seen = await look();
+    const plan = planInstall(seen);
+    const key = JSON.stringify([plan, seen.drives, INSTALL.board]);
+    if (key === INSTALL.key && !force) return;
+    INSTALL.key = key; INSTALL.plan = plan; INSTALL.drives = seen.drives;
+    const body = $("#fw-install-body");
+    body.textContent = "";
+    body.append(el("p", {}, el("strong", {}, plan.headline)), el("p", { class: "hint" }, plan.detail));
+    if (plan.boards && plan.boards.length > 1) {
+      if (!plan.boards.includes(INSTALL.board)) INSTALL.board = plan.boards[0];
+      const sel = el("select", { class: "inp", id: "in-board" },
+        ...plan.boards.map((b) => el("option", { value: b }, BOARD_NAMES[b] || b)));
+      sel.value = INSTALL.board;
+      sel.addEventListener("change", () => { INSTALL.board = sel.value; INSTALL.key = ""; P.uf2 = null; });
+      body.append(el("label", {}, "Which board is it? ", sel));
+    } else if (plan.boards && plan.boards.length === 1) INSTALL.board = plan.boards[0];
+    const row = el("div", { class: "row" });
+    for (const a of plan.actions) {
+      const b = el("button", { class: a === plan.actions[0] ? "primary" : "", "data-fw": "", title: a.note || null }, a.label);
+      b.addEventListener("click", () => { if (!P.busy) doInstall(a.id).catch(error); });
+      row.append(b);
+    }
+    if (plan.actions.length) body.append(row);
+    busy(P.busy);
+  }
+
+  async function doInstall(id) {
+    const board = INSTALL.board;
+    if (id === "update-ota") return overTheAir(false);
+    if (id === "from-computer") return fromPage(null);
+    if (id === "connect") return ctx.showPane("connect");
+    if (id === "copy-flash") {
+      try { await navigator.clipboard.writeText(FLASH_COMMAND); ctx.toast("Copied. Run it in a terminal on this computer."); }
+      catch (e) { ctx.toast(`Run ${FLASH_COMMAND} in a terminal on this computer.`); }
+      return;
+    }
+    // The image is for the board the person said it is, or the only one this chip has.
+    if (board) { $("#fw-board").value = board; P.uf2 = null; }
+    if (id === "save-uf2" || id === "save-factory") return saveUf2();
+    if (id === "write-uf2") return writeToDetected(INSTALL.drives[0]);
+  }
+
   // --- wiring ------------------------------------------------------------------------
 
   const run = (fn) => () => { if (!P.busy) fn().catch(error); };
   $("#fw-board").addEventListener("change", () => { P.uf2 = null; renderStatus(); });
-  $("#fw-refresh").addEventListener("click", run(async () => { await load(true); renderStatus(); renderNotes(); renderBoards(); }));
+  $("#fw-refresh").addEventListener("click", run(async () => { await load(true); renderStatus(); renderNotes(); renderBoards(); renderInstall(true); }));
   $("#fw-ota").addEventListener("click", run(() => overTheAir(false)));
   $("#fw-send").addEventListener("click", run(() => fromPage(null)));
   $("#fw-send-file").addEventListener("click", () => { if (!P.busy) $("#fw-bin").click(); });
@@ -953,9 +1044,11 @@ export function firmwarePane(ctx) {
   $("#fw-uf2").addEventListener("click", run(saveUf2));
   $("#fw-uf2-write").addEventListener("click", run(writeToDrive));
 
+  INSTALL.timer = setInterval(() => { if (!$("#pane-firmware").hidden) renderInstall(false).catch(() => {}); }, 2500);
+
   return {
     show,
-    refresh: renderStatus,
+    refresh: () => { renderStatus(); renderInstall(true).catch(() => {}); },
     // An update in flight expects the port to drop; the page should not call
     // that a surprise.
     expectingRestart: () => P.expecting,

@@ -564,3 +564,4 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
   .found .go { justify-content: flex-start; }
   .toasts { bottom: 12px; }
 }
+#fw-install-body .row, #fw-install-body label { margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

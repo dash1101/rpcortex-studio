@@ -11,6 +11,7 @@
 //! the page.
 
 pub mod access;
+pub mod bootsel;
 pub mod config;
 pub mod scan;
 pub mod serial;
@@ -149,6 +150,8 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
             ssh::ssh_write,
             ssh::ssh_close,
             save_file,
+            bootsel::bootsel_drives,
+            bootsel::bootsel_write,
             access::fix_serial_access,
             timing::startup_mark,
         ])

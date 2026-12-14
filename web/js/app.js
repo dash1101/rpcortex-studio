@@ -5,7 +5,7 @@ import { adoptRemoteLink,
   enterLink, joinPath, parentPath, quote, LinkError, RpcError, Bridge, TermBridge,
 } from "./link.js";
 import { linkArch, packagesPane } from "./pkgs.js";
-import { SerialLine, RPI_VID, resetToBootsel, webSerialSupported } from "./serial.js";
+import { SerialLine, resetToBootsel, webSerialSupported } from "./serial.js";
 import { tauriPresent, tauriSerial, fixSerialAccess } from "./tauriserial.js";
 import { mark, watchPaint } from "./startup.js";
 import { PERMISSION, FIX_ACCESS, openFailureText } from "./porterror.js";
@@ -21,6 +21,7 @@ import { drawIcons } from "./icons.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
+import { chooserFilters, usbName } from "./install.js";
 import { homePane } from "./home.js";
 
 const $ = (s) => document.querySelector(s);
@@ -206,7 +207,7 @@ function portName() {
   const i = S.line ? S.line.info() : {};
   if (i.ble) return i.name + " (Bluetooth)";
   if (i.ssh) return i.name + " (Wi-Fi)";
-  return i.usbVendorId === RPI_VID ? (i.usbProductId === 0x0011 ? "RPCortex" : "Pico") : "serial port";
+  return usbName(i);
 }
 
 const pending = [];
@@ -407,7 +408,8 @@ async function runInTerminal(cmd) {
 
 async function choosePort() {
   try {
-    const filters = $("#show-all").checked ? [] : [{ usbVendorId: RPI_VID }];
+    // Raspberry Pi boards, and the ESP32 ones (Espressif's own USB and the adapters boards use).
+    const filters = $("#show-all").checked ? [] : chooserFilters();
     const port = await S.serial.requestPort({ filters });
     if (S.line) await disconnect();
     await openPort(port);
@@ -1839,6 +1841,13 @@ async function start() {
     waitForDevice,
     console: consoleFor,
     bootsel: bootselNow,
+    showPane,
+    // For the install box: what is plugged in, and the BOOTSEL drives the desktop app can see.
+    ports: async () => (await S.serial.getPorts()).map((p) => {
+      const i = p.getInfo ? p.getInfo() : {};
+      return { vid: i.usbVendorId, pid: i.usbProductId };
+    }),
+    drives: async () => (tauriPresent() ? window.__TAURI__.core.invoke("bootsel_drives") : []),
   };
   S.fw = firmwarePane(ctx);
   S.pk = packagesPane(ctx);
