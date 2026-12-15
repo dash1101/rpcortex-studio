@@ -1,7 +1,8 @@
 //! RPC Studio for the desktop: the browser tool (../../web) in a window, with the
 //! computer's serial ports behind the same interface Web Serial gives a browser,
 //! boards paired for Wi-Fi reached over SSH (ssh.rs) and found on the network
-//! (scan.rs), and its settings in the file it shares with the terminal program and
+//! (scan.rs), OS images built from an RPCortex checkout chosen in a folder picker
+//! (imagebuild.rs), and its settings in the file it shares with the terminal program and
 //! Orbit (config.rs).
 //!
 //! The page is local files only. It can call the commands below and nothing else
@@ -13,6 +14,7 @@
 pub mod access;
 pub mod bootsel;
 pub mod config;
+pub mod imagebuild;
 pub mod scan;
 pub mod serial;
 pub mod ssh;
@@ -130,6 +132,7 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
         .manage(serial::Ports::default())
         .manage(wifi)
         .manage(settings)
+        .manage(imagebuild::Builds::default())
         .on_page_load(page_loaded)
         .invoke_handler(tauri::generate_handler![
             serial::serial_list,
@@ -154,6 +157,11 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
             bootsel::bootsel_write,
             access::fix_serial_access,
             timing::startup_mark,
+            imagebuild::image_build_info,
+            imagebuild::image_build_pick_source,
+            imagebuild::image_build_start,
+            imagebuild::image_build_poll,
+            imagebuild::image_build_image,
         ])
 }
 

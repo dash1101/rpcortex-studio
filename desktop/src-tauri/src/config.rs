@@ -19,6 +19,9 @@
 //!   does not know custom themes (the terminal program, Orbit) reads a built-in
 //!   name, as it always has, and draws that.
 //!
+//! - `build_source`: the RPCortex checkout images are built from (imagebuild.rs). Set only
+//!   through the app's own folder picker, never by the page: `merge` refuses it.
+//!
 //! The page reads them at start and again whenever the file changes, so a change
 //! made in Orbit reaches a running RPC Studio. `--theme <name>` on the command line
 //! (Orbit passes it when "Open it in Orbit's theme" is on) is used until the file's
@@ -223,6 +226,21 @@ impl Settings {
         Settings { path, launch_theme: None.into(), lock: Default::default() }
     }
 
+    /// One value from the file as it is now.
+    pub fn read_key(&self, key: &str) -> Option<Value> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        load(&self.path).get(key).cloned()
+    }
+
+    /// Write one value, past `merge`'s checks: for the app's own code (the build folder
+    /// chosen in its folder picker), never for a value the page sent.
+    pub fn write_key(&self, key: &str, value: Value) -> Result<(), String> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut doc = load(&self.path);
+        doc.insert(key.to_string(), value);
+        save(&self.path, &doc)
+    }
+
     fn launch(&self) -> Option<String> {
         self.launch_theme.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -324,7 +342,8 @@ mod tests {
         assert!(!d.contains_key("theme"));
         assert_eq!(view(&d)["theme"], Value::Null);
         for bad in [json!({"theme": "auto"}), json!({"theme": 3}), json!({"account": "a b"}), json!({"account": "a/b"}),
-                    json!({"account": "x".repeat(25)}), json!({"reconnect": "yes"}), json!({"password": "x"}), json!({"other": null})] {
+                    json!({"account": "x".repeat(25)}), json!({"reconnect": "yes"}), json!({"password": "x"}), json!({"other": null}),
+                    json!({"build_source": "/tmp/elsewhere"}), json!({"build_source": null})] {
             assert!(merge(doc.clone(), &patch(bad.clone())).is_err(), "{bad}");
         }
         assert!(merge(doc.clone(), &patch(json!({"account": ""}))).is_ok());

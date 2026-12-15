@@ -25,6 +25,11 @@ fn main() {
             "bootsel_write",
             "fix_serial_access",
             "startup_mark",
+            "image_build_info",
+            "image_build_pick_source",
+            "image_build_start",
+            "image_build_poll",
+            "image_build_image",
         ]),
     ))
     .expect("tauri build step");
