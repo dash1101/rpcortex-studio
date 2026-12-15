@@ -400,6 +400,34 @@ class LinkClient(object):
             pass
         self.bridged = False
 
+    # How far a board's clock may be from this computer's before it is set.
+    CLOCK_SLACK = 60
+
+    def sync_clock(self, now=None):
+        """Set the board's clock from this computer's, when HELLO says it is wrong.
+
+        A board has no battery-backed clock: it starts at the time it last saved,
+        and one without Wi-Fi has nothing to correct it. Firmware that reports
+        its clock sends time=<Unix seconds> in HELLO; older firmware does not, and
+        is left alone. The board keeps UTC (its offset is applied on display), so
+        UTC is what is sent. Returns the seconds it was off by, 0 when it was
+        within CLOCK_SLACK, or None when nothing was known or it was refused.
+        """
+        try:
+            board = int(self.hello.get("time", ""))
+        except ValueError:
+            return None
+        now = int(time.time() if now is None else now)
+        skew = now - board
+        if abs(skew) <= self.CLOCK_SLACK:
+            return 0
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(now))
+        try:
+            res = self.exec("date set " + stamp, timeout=10)
+        except RpcError:
+            return None
+        return skew if res.rc == 0 else None
+
     def hello_request(self):
         f, keep = self.request("HELLO")
         for k in keep:

@@ -36,6 +36,24 @@ async function connected(opts = {}, connectOpts = {}) {
   return { dev, s, r, link: r.link, noise };
 }
 
+test("a board whose clock is a month out is set on connect, in UTC", async () => {
+  const { dev, link } = await connected({ clock: Date.now() / 1000 - 86400 * 30 });
+  eq(dev.clockSets.length, 1, "date set sent once");
+  ok(Math.abs(dev.clock - Date.now() / 1000) < 5, "clock now close");
+  link.hello.time = "0";
+  eq(await link.syncClock(Date.UTC(2025, 11, 15)), Date.UTC(2025, 11, 15) / 1000);
+  eq(dev.clockSets[1], "2025-12-15 00:00:00");
+  await link.bye(); dev.stop();
+});
+
+test("a right clock, or firmware that does not say, is left alone", async () => {
+  for (const clock of [Date.now() / 1000 - 10, null]) {
+    const { dev, link } = await connected({ clock });
+    eq(dev.clockSets, [], "no date set");
+    await link.bye(); dev.stop();
+  }
+});
+
 test("enters link mode and reads HELLO", async () => {
   const { dev, link, r } = await connected();
   eq(r.mode, "link");

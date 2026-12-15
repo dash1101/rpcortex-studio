@@ -278,6 +278,8 @@ class MockDevice(object):
         self.partial_noise = partial_noise
         self.rng = random.Random(seed)
         self.board = board
+        self.clock = None             # Unix seconds for HELLO time=; None: firmware that does not say
+        self.clock_sets = []          # every `date set` it was given
         self.users = {"root": "rootpw", "guest": None}
         self.admins = {"root"}
         self.user = None if login else user
@@ -737,6 +739,21 @@ class MockDevice(object):
         return p.startswith("/home/{}/".format(self.user)) or p.startswith("/tmp/")
 
     # --- commands ---------------------------------------------------------
+
+    def c_date(self, a):
+        # `date set YYYY-MM-DD HH:MM:SS`: an admin's, as on the board (perms.h FORMS_DATE)
+        if len(a) >= 4 and a[1] == "set":
+            if self.user not in self.admins:
+                self.out_err("'date set' needs an admin account.")
+                return 1
+            import calendar
+            t = time.strptime(a[2] + " " + a[3], "%Y-%m-%d %H:%M:%S")
+            self.clock = calendar.timegm(t)
+            self.clock_sets.append(a[2] + " " + a[3])
+            self.out("[@] Clock set.\n")
+            return 0
+        self.out("2026-01-01  00:00:00\n")
+        return 0
 
     def c_echo(self, a):
         self.out(" ".join(a[1:]) + "\n")
@@ -1252,9 +1269,10 @@ class MockDevice(object):
             arch = "arch={} ".format("armv6m" if self.board in ("pico", "pico_w")
                                      else "xtensa" if self.board.startswith("esp32") else "armv8m")
         bridge = " bridge={}".format(1 if self.netless else 0) if self.proto >= 3 else ""
+        clock = "" if self.clock is None else " time={}".format(int(self.clock))
         self.frame("HELLO proto={} os=v2.01-beta build=554 board={} {}user={} cwd={} chunk={} "
-                   "exec_max={}{}".format(self.proto, self.board, arch, self.user, cwd, CHUNK,
-                                          EXEC_MAX, bridge))
+                   "exec_max={}{}{}".format(self.proto, self.board, arch, self.user, cwd, CHUNK,
+                                            EXEC_MAX, bridge, clock))
 
     def c_link(self, a):
         if self.in_link:

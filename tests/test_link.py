@@ -374,3 +374,41 @@ class TestLinkClientAlone(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestClock(unittest.TestCase):
+    """HELLO time=: a board whose clock is off is set from this computer's, once,
+    on connect; a board that is right, or firmware that does not say, is left alone."""
+
+    def connect(self, clock, user="root"):
+        dev = MockDevice(user=user).start()
+        dev.clock = clock
+        d = support.connect(dev)
+        self.addCleanup(dev.shutdown)
+        self.addCleanup(d.close)
+        return dev, d
+
+    def test_a_wrong_clock_is_set_on_connect(self):
+        dev, d = self.connect(time.time() - 86400 * 30)
+        self.assertEqual(len(dev.clock_sets), 1)
+        self.assertLess(abs(dev.clock - time.time()), 5)
+
+    def test_a_right_clock_is_left_alone(self):
+        dev, d = self.connect(time.time() - 10)
+        self.assertEqual(dev.clock_sets, [])
+
+    def test_firmware_without_time_is_left_alone(self):
+        dev, d = self.connect(None)
+        self.assertEqual(dev.clock_sets, [])
+        self.assertIsNone(d.link.sync_clock())
+
+    def test_a_refused_set_does_not_fail_the_connection(self):
+        dev, d = self.connect(0, user="guest")
+        self.assertEqual(dev.clock_sets, [])
+        self.assertEqual(d.exec("echo ok").text, "ok\n")
+
+    def test_utc_is_sent(self):
+        dev, d = self.connect(0)
+        d.link.hello["time"] = "0"
+        self.assertEqual(d.link.sync_clock(now=1765756800), 1765756800)
+        self.assertEqual(dev.clock_sets[-1], "2025-12-15 00:00:00")

@@ -118,7 +118,11 @@ export const FEATURES_TABLE = "  Image \x1b[36mstandard\x1b[0m (pico2_w). Each f
 export class MockDevice {
   constructor({ link = true, login = false, crlf = true, noise = 0, board = "pico2_w", user = "root",
                 proto = 2, os = "v2.01-beta", build = "554", network = true, manifest = null,
-                capacity = 16 << 20, updateDelay = 30, fromFileYes = true, netless = false, ble = false } = {}) {
+                capacity = 16 << 20, updateDelay = 30, fromFileYes = true, netless = false, ble = false,
+                clock = null } = {}) {
+    // HELLO time= (Unix seconds), as firmware that reports its clock sends; null: it does not.
+    this.clock = clock;
+    this.clockSets = [];            // every `date set` it was given
     // The Bluetooth link (protocol 4): HELLO says ble=1, BTPAIR issues credentials.
     this.ble = ble;
     this.bleCreds = [];
@@ -470,6 +474,14 @@ export class MockDevice {
     switch (a[0]) {
       case "echo": this.out(a.slice(1).join(" ") + "\n"); return 0;
       case "whoami": this.out(this.user + "\n"); return 0;
+      case "date":
+        if (a[1] === "set" && a.length >= 4) {
+          this.clock = Math.floor(Date.parse(`${a[2]}T${a[3]}Z`) / 1000);
+          this.clockSets.push(`${a[2]} ${a[3]}`);
+          this.ok("Clock set.");
+          return 0;
+        }
+        this.out("2026-01-01  00:00:00\n"); return 0;
       case "logout": case "exit": this.ok(`Goodbye, ${this.user}.`); this.user = null; this.cwd = "/"; return 0;
       case "fail": this.err("it failed"); return 0;
       case "cd": { const p = r(a[1] || "/"); if (!dirs.has(p)) { this.err(`No such directory: ${p}`); return 1; } this.cwd = p; return 0; }
@@ -854,7 +866,7 @@ export class MockDevice {
   hello() {
     const cwd = this.cwd.replace(/%/g, "%25").replace(/ /g, "%20");
     const bridge = (this.proto >= 3 ? ` bridge=${this.netless ? 1 : 0}` : "") + (this.proto >= 4 ? ` ble=${this.ble ? 1 : 0}` : "");
-    this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : /^esp32/.test(this.board) ? "xtensa" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}`);
+    this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : /^esp32/.test(this.board) ? "xtensa" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}${this.clock === null ? "" : ` time=${Math.floor(this.clock)}`}`);
   }
 
   async link() {

@@ -157,8 +157,12 @@ class Device(object):
                        "running? 'rpc term' shows what it is doing.")
 
     def _linked(self):
-        """In link mode: offer the bridge, where the firmware has it and this
-        host was given one."""
+        """In link mode: put the board's clock right if it is off, then offer the
+        bridge, where the firmware has it and this host was given one."""
+        try:
+            self.link.sync_clock()
+        except RpcError:
+            pass                  # a clock left wrong is not worth failing a command over
         if self.bridge is not None:
             self.link.bridge = self.bridge
             try:
