@@ -574,3 +574,9 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 #main .img-feats .chk.changed { color: var(--warn); }
 #main .img-feats .chk.changed::before { color: var(--warn); }
 #img-cmd:empty { display: none; }
+#img-build-board-row label { align-self: center; color: var(--muted); }
+#img-build-progress { margin-top: 8px; }
+#img-build-log-box { margin-top: 8px; }
+#img-build-log-box summary { cursor: pointer; color: var(--muted); }
+#img-build-log { max-height: 18rem; overflow: auto; }
+#img-built-why:empty { display: none; }

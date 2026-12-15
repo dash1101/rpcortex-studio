@@ -4,14 +4,21 @@
 //
 // While the pane is open it reads `features` and `df` again every few seconds, and stops
 // when the pane is left (hide), while a backup or a write is running, and while the page
-// is not visible. Building an image takes the ARM toolchain, so the page shows the
-// command for the switches set rather than running it, and a copy of the whole flash takes
-// picotool or esptool, which a page cannot run: the pane says so and points at
+// is not visible. Building an image takes the ARM toolchain and a checkout, so the page
+// asks a build backend for it (buildclient.js: the desktop app's own commands, or
+// `rpc web --build-source`): it sends a board and feature names, follows the log, and
+// then offers the image for writing (behind the same backup) or saving. With no backend
+// it shows the command to copy, and how to switch building on. A copy of the whole flash
+// takes picotool or esptool, which a page cannot run: the pane says so and points at
 // `rpc image apply`, which does both.
+//
+// With no board connected (a phone, say), a board is chosen from the build backend's
+// list and its standard image is the starting point: no sizes, but the same switches.
 
 import { RpcError, installPackage } from "./link.js";
 import { readSnapshot, plan, bySize, buildCommand, requiresOf, backupBoard, verifyBackup, backupName,
-  readZip, uf2Board } from "./image.js";
+  readZip, uf2Board, standardSnapshot, ALL_BOARDS } from "./image.js";
+import { findBackend, runBuild, keptServer, keepServer, buildState } from "./buildclient.js";
 import { uf2Chip, CHIP, BOARD_NAMES, isEsp } from "./updates.js";
 
 export const POLL_MS = 4000;
@@ -19,7 +26,10 @@ export const POLL_MS = 4000;
 export function imagePane(ctx) {
   const { el, ask, human, explain } = ctx;
   const $ = (s) => document.querySelector(s);
-  const I = { open: false, timer: null, busy: false, snap: null, toggles: {}, backup: null, reading: null, key: null, drawnOpen: null };
+  const I = { open: false, timer: null, busy: false, snap: null, toggles: {}, backup: null, reading: null, key: null, drawnOpen: null,
+    // build: the backend found (or why none), the job running, and the image it made
+    build: { backend: null, info: null, why: null, looked: false, running: false, progress: null, made: null },
+    offlineBoard: null };
 
   const error = (e) => ctx.showError("image", e);
   const name = (b) => BOARD_NAMES[b] || b;
@@ -28,7 +38,13 @@ export function imagePane(ctx) {
 
   async function refresh() {
     const link = ctx.link();
-    if (!link) { I.snap = null; I.key = null; render(); return; }
+    if (!link) {
+      I.key = null;
+      const b = I.offlineBoard;
+      if (!I.snap || !I.snap.synthetic || I.snap.board !== b) { I.snap = b ? standardSnapshot(b) : null; I.toggles = {}; }
+      render();
+      return;
+    }
     if (!I.reading) I.reading = readSnapshot(link).finally(() => { I.reading = null; });
     const snap = await I.reading;
     if (!snap) throw new RpcError("This firmware has no 'features' command, which says what its image holds. The Firmware tab updates it.");
@@ -54,6 +70,7 @@ export function imagePane(ctx) {
   async function show() {
     I.open = true;
     render();
+    if (!I.build.looked) lookForBackend().catch(() => {});
     try { await refresh(); } finally { schedule(); }
   }
 
@@ -101,8 +118,10 @@ export function imagePane(ctx) {
     $("#img-live").textContent = I.open && s ? `live · every ${POLL_MS / 1000} s` : "";
     renderActions();
     if (!s) {
-      meta.textContent = ctx.connected() ? "Reading the board..." : "Connect a board to see its flash and the features its image holds.";
+      meta.textContent = ctx.connected() ? "Reading the board..." : "Connect a board to see its flash and the features its image holds" +
+        (I.build.backend ? ", or choose a board under Build to plan an image for one." : ".");
       $("#img-cmd").textContent = "";
+      renderBuild(null);
       return;
     }
     const p = wantNow();
@@ -111,7 +130,8 @@ export function imagePane(ctx) {
       gauge("Files", s.fs ? s.fs.used_kb : null, s.fs ? s.fs.total_kb : null),
     );
     if (s.firmware_kb === null) g.append(el("p", { class: "hint" }, "This firmware does not say how big it is; later builds do."));
-    meta.append(`Image ${s.variant} on the ${name(s.board)}. Each figure was measured at ${s.measured || "no build"} against the board's standard image, and includes what needs it.`);
+    if (s.synthetic) meta.append(`The standard image of the ${name(s.board)}, with no board connected: the switches plan an image to build for one, and no sizes are known.`);
+    else meta.append(`Image ${s.variant} on the ${name(s.board)}. Each figure was measured at ${s.measured || "no build"} against the board's standard image, and includes what needs it.`);
     if (s.pending) meta.append(el("span", { class: "sub" }, `The ${s.pending.variant} image (${s.pending.version}) waits for a restart; 'sudo features cancel' forgets it.`));
 
     const why = {};
@@ -157,6 +177,147 @@ export function imagePane(ctx) {
     }
     $("#img-cmd").textContent = changed && !p.errors.length ? buildCommand(s.board, p.with_args, p.without_args) : "";
     $("#img-copy").disabled = !$("#img-cmd").textContent;
+    renderBuild(p);
+  }
+
+  // --- building ------------------------------------------------------------------------
+
+  async function lookForBackend() {
+    I.build.looked = true;
+    const invoke = ctx.invoke ? ctx.invoke() : null;
+    const r = await (ctx.findBackend || findBackend)({ invoke });
+    I.build.backend = r.backend;
+    I.build.info = r.backend ? r.info : null;
+    I.build.source = r.info ? r.info.source || null : null;
+    I.build.why = r.why || null;
+    I.build.desktop = !!invoke;
+    renderSettings();
+    if (!ctx.link() && !I.offlineBoard && r.info) {
+      const boards = Object.keys(r.info.boards || {}).filter((b) => ALL_BOARDS.includes(b));
+      if (boards.length) I.offlineBoard = boards[0];
+      await refresh().catch(() => {});
+      return;
+    }
+    render();
+  }
+
+  function renderBuild(p) {
+    const B = I.build;
+    const s = I.snap;
+    const st = buildState({ backend: B.backend, info: B.info, why: B.why, desktop: B.desktop, kept: !!keptServer().url,
+      snap: s, plan: p, running: B.running, busy: I.busy, linked: !!ctx.link(), made: B.made,
+      backedUp: backupFresh(), names: name });
+    const boards = B.info ? Object.keys(B.info.boards || {}).filter((b) => ALL_BOARDS.includes(b)) : [];
+    // The board to build for: the one connected, or one chosen here.
+    const sel = $("#img-build-board");
+    $("#img-build-board-row").hidden = !st.chooseBoard;
+    if (st.chooseBoard && sel.options.length !== boards.length) {
+      sel.textContent = "";
+      for (const b of boards) sel.append(el("option", { value: b }, name(b)));
+    }
+    if (I.offlineBoard) sel.value = I.offlineBoard;
+    $("#img-build-pick").hidden = !st.pick;
+    $("#img-build-how").textContent = st.how;
+    const btn = $("#img-build");
+    btn.disabled = !st.canBuild;
+    btn.textContent = B.running ? "Building..." : "Build";
+    $("#img-built").hidden = !B.made;
+    if (B.made) {
+      const w = $("#img-built-write");
+      w.disabled = !st.write;
+      w.title = st.writeWhy;
+      $("#img-built-save").textContent = `Save ${B.made.name}`;
+      $("#img-built-why").textContent = st.writeWhy;
+    }
+  }
+
+  function setProgress(state, progress) {
+    $("#img-build-progress").hidden = false;
+    $("#img-build-state").textContent = state;
+    $("#img-build-pct").textContent = progress === null ? "" : Math.round(progress * 100) + "%";
+    $("#img-build-fill").style.width = (progress === null ? 0 : Math.round(progress * 100)) + "%";
+    $("#img-build-fill").parentElement.setAttribute("aria-valuenow", String(progress === null ? 0 : Math.round(progress * 100)));
+  }
+
+  async function doBuild() {
+    const B = I.build;
+    const s = I.snap;
+    if (!B.backend || !s) return;
+    const p = wantNow();
+    if (p.errors.length) throw new RpcError(p.errors[0]);
+    const log = $("#img-build-log");
+    $("#img-build-log-box").hidden = false;
+    log.textContent = "";
+    B.made = null;
+    B.running = true;
+    B.progress = null;
+    setProgress("Starting the build...", null);
+    renderBuild(p);
+    try {
+      const v = await runBuild(B.backend, { board: s.board, with: p.with_args, without: p.without_args }, {
+        onLines: (lines) => {
+          log.textContent += lines.join("\n") + "\n";
+          log.scrollTop = log.scrollHeight;
+        },
+        onPoll: (v, progress) => setProgress(`Building... ${Math.round(v.seconds || 0)} s, ${v.next} lines of log`, progress),
+      });
+      if (v.state !== "done" || !v.image) {
+        setProgress("The build failed: its log says why.", null);
+        $("#img-build-log-box").open = true;
+        return;
+      }
+      const data = await B.backend.image(v.id);
+      B.made = { data, name: v.image.name, board: s.board };
+      setProgress(`Built ${v.image.name} (${human(data.length)}) in ${Math.round(v.seconds)} s.`, 1);
+      ctx.toast(`Built ${v.image.name}.`);
+    } finally {
+      B.running = false;
+      render();
+    }
+  }
+
+  async function saveBuilt() {
+    const m = I.build.made;
+    if (!m) return;
+    const where = await ctx.saveFileWait(m.data, m.name);
+    if (where) ctx.toast(ctx.desktop() ? `Saved ${m.name} to ${where}.` : `Downloaded ${m.name}.`);
+  }
+
+  // --- the build settings (Settings, Building images) -----------------------------------
+
+  function renderSettings() {
+    const desk = !!(ctx.invoke && ctx.invoke());
+    $("#set-build-desktop").hidden = !desk;
+    $("#set-build-web").hidden = desk;
+    $("#set-build-web-token").hidden = desk;
+    $("#set-build-check").hidden = desk;
+    if (desk) {
+      const src = I.build.source;
+      $("#set-build-source").textContent = src
+        ? `Images are built from ${src}. Choose another folder to change it. Building needs the ARM toolchain and the pico-sdk on this computer.`
+        : "The RPCortex checkout the Image tab builds from, chosen here in the system's folder picker (a page cannot name one). Building needs the ARM toolchain and the pico-sdk on this computer.";
+    } else {
+      const k = keptServer();
+      if (document.activeElement !== $("#set-build-url")) $("#set-build-url").value = k.url;
+      if (document.activeElement !== $("#set-build-token")) $("#set-build-token").value = k.token;
+    }
+    $("#set-build-status").textContent = I.build.backend
+      ? `Building on ${I.build.backend.where}${I.build.info && I.build.info.source ? ` from ${I.build.info.source}` : ""}.`
+      : I.build.why ? `No build backend: ${I.build.why}` : "";
+  }
+
+  async function pickSource() {
+    const invoke = ctx.invoke && ctx.invoke();
+    if (!invoke) return;
+    const dir = await invoke("image_build_pick_source");
+    if (dir) ctx.toast(`Builds from ${dir}.`);
+    await lookForBackend();
+  }
+
+  async function checkSettings() {
+    if (!(ctx.invoke && ctx.invoke())) keepServer({ url: $("#set-build-url").value, token: $("#set-build-token").value });
+    await lookForBackend();
+    ctx.toast(I.build.backend ? "The build server answered." : "No build server answered.");
   }
 
   function renderActions() {
@@ -210,8 +371,12 @@ export function imagePane(ctx) {
   // --- writing an image ----------------------------------------------------------------
 
   async function flashFile(f) {
+    return flashBytes(new Uint8Array(await f.arrayBuffer()), f.name);
+  }
+
+  async function flashBytes(data, fname) {
     if (!backupFresh()) throw new RpcError("Back this board up first.");
-    const data = new Uint8Array(await f.arrayBuffer());
+    const f = { name: fname };
     const board = I.snap.board;
     const chip = uf2Chip(data);
     if (!chip) throw new RpcError(`${f.name} is not a UF2 image.`);
@@ -278,6 +443,13 @@ export function imagePane(ctx) {
   $("#img-flash").addEventListener("click", () => { if (!I.busy) $("#img-uf2").click(); });
   $("#img-uf2").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) run(() => flashFile(f))(); });
   $("#img-reset").addEventListener("click", () => { I.toggles = {}; render(); });
+  $("#img-build").addEventListener("click", run(doBuild));
+  $("#img-build-pick").addEventListener("click", run(pickSource));
+  $("#set-build-pick").addEventListener("click", () => pickSource().catch((e) => ctx.toast(e.message || String(e))));
+  $("#set-build-check").addEventListener("click", () => checkSettings().catch((e) => { $("#set-build-status").textContent = e.message || String(e); }));
+  $("#img-build-board").addEventListener("change", (e) => { I.offlineBoard = e.target.value; refresh().catch(error); });
+  $("#img-built-save").addEventListener("click", run(saveBuilt));
+  $("#img-built-write").addEventListener("click", run(() => flashBytes(I.build.made.data, I.build.made.name)));
   $("#img-copy").addEventListener("click", async () => {
     const t = $("#img-cmd").textContent;
     if (!t) return;
@@ -285,5 +457,6 @@ export function imagePane(ctx) {
     catch (e) { ctx.toast("Select the command and copy it."); }
   });
 
-  return { show, hide, refresh };
+  renderSettings();
+  return { show, hide, refresh, lookForBackend, state: I };
 }

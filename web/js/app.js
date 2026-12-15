@@ -1872,6 +1872,7 @@ async function start() {
   S.img = imagePane(Object.assign({}, ctx, {
     saveFileWait,
     desktop: tauriPresent,
+    invoke: () => (tauriPresent() ? window.__TAURI__.core.invoke : null),
     writeImage: (u, ol) => S.fw.writeImage(u, ol),
   }));
   S.home = homePane(Object.assign({}, ctx, {

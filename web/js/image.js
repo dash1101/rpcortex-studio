@@ -489,3 +489,15 @@ export function uf2Board(data) {
   const m = re.exec(text);
   return m ? m[1] : null;
 }
+
+// A board's standard image as a snapshot with no figures: what the Image tab plans from
+// when no board is connected (a phone choosing a board to build for). No sizes, so the
+// plan says what comes and goes but estimates nothing.
+export function standardSnapshot(board) {
+  const std = standard(board);
+  return {
+    board, variant: "standard", synthetic: true,
+    features: ORDER.filter((n) => CAN[n].includes(board)).map((n) => ({ name: n, in: std.includes(n), flash_kb: null, ram_kb: null, title: n, too_big: false, module: false })),
+    modules: [], firmware_kb: null, slot_kb: null, slot_free_kb: null, files_kb: null, measured: null, pending: null, fs: null,
+  };
+}

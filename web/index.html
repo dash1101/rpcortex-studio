@@ -333,7 +333,26 @@
       </section>
       <div class="ways">
         <section class="box way"><h2 class="lg">build</h2>
-          <p class="hint">Building takes the ARM toolchain and the pico-sdk, so it runs in a terminal on a computer set up for it, with --source naming a checkout of the RPCortex repository (or $RPCORTEX_SOURCE set, and --source left out). The command for the switches set:</p>
+          <p class="hint" id="img-build-how">Building takes the ARM toolchain and the pico-sdk and a checkout of the RPCortex repository, on a computer set up for it.</p>
+          <div class="row" id="img-build-board-row" hidden>
+            <label for="img-build-board">Board</label>
+            <select id="img-build-board" class="inp"></select>
+          </div>
+          <div class="row">
+            <button class="primary" id="img-build" disabled>Build</button>
+            <button id="img-build-pick" hidden>Choose the checkout</button>
+          </div>
+          <div class="gauge" id="img-build-progress" hidden>
+            <div class="gauge-head"><span id="img-build-state"></span><span class="gauge-num" id="img-build-pct"></span></div>
+            <div class="gauge-bar" role="progressbar" aria-label="Build" aria-valuemin="0" aria-valuemax="100"><span id="img-build-fill" style="width:0%"></span></div>
+          </div>
+          <details id="img-build-log-box" hidden><summary>Build log</summary><pre class="out" id="img-build-log"></pre></details>
+          <div class="row" id="img-built" hidden>
+            <button class="primary" id="img-built-write">Write to the board</button>
+            <button id="img-built-save">Save .uf2</button>
+          </div>
+          <p class="hint" id="img-built-why"></p>
+          <p class="hint">Or in a terminal, with --source naming the checkout (or $RPCORTEX_SOURCE set):</p>
           <pre class="out" id="img-cmd"></pre>
           <div class="row"><button id="img-copy" disabled>Copy the command</button></div>
         </section>
@@ -400,6 +419,27 @@
           </div>
         </section>
       </div>
+      <section class="box"><h2 class="lg">building images</h2>
+        <div class="fset">
+          <div class="frow" id="set-build-desktop" hidden>
+            <span>Checkout</span>
+            <button class="small" id="set-build-pick" type="button">choose a folder</button>
+            <div class="help" id="set-build-source">The RPCortex checkout the Image tab builds from, chosen here in the system's folder picker (a page cannot name one). Building needs the ARM toolchain and the pico-sdk on this computer.</div>
+          </div>
+          <div class="frow" id="set-build-web">
+            <label for="set-build-url">Build server</label>
+            <input id="set-build-url" class="inp" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="http://localhost:8765/">
+            <div class="help"><code>rpc web --build-source &lt;checkout&gt;</code> on a computer with the toolchain starts one at http://localhost:8765/. For a phone, <code>rpc web --dir web --build-source &lt;checkout&gt; --build-listen 0.0.0.0</code>, then open that computer's address on the phone; leave this empty when the page came from the build server itself.</div>
+          </div>
+          <div class="frow" id="set-build-web-token">
+            <label for="set-build-token">Token</label>
+            <input id="set-build-token" class="inp" type="password" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="only with --build-listen">
+            <div class="help">The token the build server printed when it started on the network. Kept in this browser only.</div>
+          </div>
+          <div class="row"><button class="small" id="set-build-check" type="button">save and check</button></div>
+          <p class="hint" id="set-build-status"></p>
+        </div>
+      </section>
       <section class="box"><h2 class="lg">where studio keeps things</h2>
         <dl class="facts" id="set-where"></dl>
         <p class="hint" id="set-shared"></p>
