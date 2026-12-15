@@ -1380,6 +1380,16 @@ def cmd_image(ctx, a):
 
 def cmd_web(ctx, a):
     d = _web.find_web_dir(a.dir)
+    src = a.build_source or None
+    if a.build_listen and not src:
+        raise RpcError("--build-listen is for the build API, which --build-source switches on")
+    if src:
+        from . import buildapi
+        host = a.build_listen or "127.0.0.1"
+        builder = buildapi.Builder(src)
+        gate = buildapi.Gate(host, a.web_port)
+        return _web.serve(d, a.web_port, open_browser=not a.no_browser, host=host,
+                          build=(builder, gate))
     if d is None:
         # No local copy: the same tool is on the RPCortex site, and a browser
         # with Web Serial (Chrome, Edge, Opera) uses it from there just as well.
@@ -1713,6 +1723,12 @@ def build_parser():
                    help="the HTTP port on localhost (default 8765)")
     p.add_argument("--dir", default=None, help="serve a local copy of the browser tool (the web folder of this repository) instead of opening the hosted one")
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--build-source", default=None, metavar="CHECKOUT",
+                   help="build OS images for the Image tab from this RPCortex checkout (it needs "
+                        "the ARM toolchain and the pico-sdk); the page names only a board and features")
+    p.add_argument("--build-listen", default=None, metavar="ADDRESS",
+                   help="listen on this address instead of localhost (0.0.0.0: every network), so a "
+                        "phone can build too; every request then needs the token printed at start")
 
     from . import tui as _tui
     p = add("tui", cmd_tui, "a full-screen program for the device (files, packages, "
