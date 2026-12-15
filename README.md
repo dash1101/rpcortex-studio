@@ -477,7 +477,7 @@ Ctrl+C.
 | `flash` | `rpc flash out/rpcortex-v2-pico2_w.uf2` resets the board into BOOTSEL (by opening the port at 1200 baud), waits for its drive, checks the image is for that chip, and copies it on. The firmware is replaced and the files are kept. `rpc flash latest` downloads the board's image from the latest release instead and checks it against the release's SHA-256 first: the `.uf2` for a Pico, and for an ESP32-S3 the whole-flash `.factory.bin`, written at offset 0 with esptool after a backup. Which board is worked out from what is plugged in, or given with `--board`; `--releases` reads the release from another URL or a folder. |
 | `image` | `rpc image show` draws the board's flash and each feature of its image; `plan`, `build` and `apply` make and put on another one ([below](#custom-images)). |
 | `esp` | ESP32 boards, through esptool (`pip install esptool`; the standalone programs have it built in): `rpc esp info` names the chip, flash, PSRAM and MAC; `rpc esp backup` saves the whole flash to `~/.rpcortex/backups`; `rpc esp flash image.bin` writes an image, and `rpc esp flash` alone writes the latest release's. `rpc flash image.bin` does the same when the file is an ESP image, and either way a board with no backup on this computer is backed up first (`--no-backup` skips it) and an image for another ESP chip is refused. `rpc ports` lists ESP32 boards beside the Picos. |
-| `web` | `rpc web` opens the browser tool on the RPCortex site. `--dir web` serves a local copy (this repository's web folder) on http://localhost:8765 instead (`--port` picks another port). |
+| `web` | `rpc web` opens the browser tool on the RPCortex site. `--dir web` serves a local copy (this repository's web folder) on http://localhost:8765 instead (`--port` picks another port). `--build-source <checkout>` adds the build API the Image tab builds through, and `--build-listen <address>` opens it to the network with a token ([below](#building-from-the-image-tab)). |
 | `watch` | `rpc watch "meminfo" --every 5` runs a command again and again until Ctrl+C. |
 
 | `tui` | `rpc tui` is a full-screen program for the device. See below. |
@@ -574,8 +574,8 @@ none of it has yet run against a board.
 
 The Image tab of the desktop app and the browser tool draws the same view, read again every
 4 seconds while the tab is open. Each feature has a switch; the plan for the switches set is
-shown beside the current image, with the `rpc image build` line to copy, since building needs
-the toolchain on a computer set up for it. **Back up** saves the files, packages and settings as
+shown beside the current image, with a **Build** button where building is switched on
+(below) and the `rpc image build` line to copy in any case. **Back up** saves the files, packages and settings as
 a zip in the same layout, which `rpc restore` takes, after reading it back. **Write an image**
 takes a `.uf2` only after such a backup of this board in this session, checks the image's chip
 and board against the board, and writes it through BOOTSEL as the Firmware tab does; afterwards
@@ -583,6 +583,49 @@ it compares the features and offers to install again, from the backup, any packa
 A page cannot read a board's whole flash, so the tab points at `rpc image apply` for that copy.
 A browser does not report where a download went, so after a backup there it says to check the
 downloads folder. An ESP32-S3 is written with `rpc image apply` only.
+
+### Building from the Image tab
+
+A build always runs on a computer with the ARM toolchain, the pico-sdk and a checkout of the
+RPCortex repository. The page sends a board and two lists of feature names and nothing else; the
+folder and the command belong to the side that builds, which checks every name against that
+checkout's own `tools/features.py` for that board and runs `tools/release.py image <board>
+--with ... --without ...` from an argument list (never through a shell), one build at a time.
+
+- **The desktop app** builds by itself. The checkout is chosen in Settings, *Building images*,
+  through the system's folder picker, and must hold `tools/release.py` and `tools/features.py`;
+  it is kept in the settings file as `build_source`, which the page cannot set.
+- **A browser** builds through `rpc web --build-source <checkout>`, which adds a build API to the
+  local server on http://localhost:8765. Settings, *Building images*, names that server for a
+  page from elsewhere (the copy on the RPCortex site); a page the server itself serves (`--dir
+  web`) finds it without that.
+- **A phone** (or any other computer) uses `rpc web --dir web --build-source <checkout>
+  --build-listen 0.0.0.0` and opens `http://<that computer's address>:8765/`. Listening on
+  anything but localhost, the server prints a token at start; the page sends it with every
+  request (Settings, *Token*, kept in that browser only), and without it nothing is built or
+  served.
+
+The API, for other tools:
+
+```
+GET  /api/build                  the boards and each one's features, and the build running
+POST /api/build                  {"board": "pico2", "with": [], "without": ["sd"]}  ->  {"id": ...}
+                                 400 for a board or name not in the table, 409 while one runs
+GET  /api/build/<id>?from=N      state (running, done, failed), the log from line N, the image
+GET  /api/build/<id>/image       the .uf2 (or an ESP32-S3's .bin)
+```
+
+On localhost a request is refused unless its `Host` is localhost and its `Origin`, when it has
+one, is the server itself, localhost, the desktop app or the RPCortex site; a build must be sent
+as `application/json`, so a form on another site cannot start one. Off localhost the token
+(`X-RPC-Token`) is needed as well. The image comes from the checkout's `out/` folder and nowhere
+else.
+
+While a build runs, the tab shows its log in a panel that opens, the time it has taken, and a
+bar when the compiler prints its `[n/m]` steps. Then **Write to the board** puts the image on
+the board connected, behind the same backed-up-this-session rule as a chosen file, and **Save**
+keeps the file. With no board connected (a phone), a board is chosen from the build side's list
+and its standard image is the starting point: the same switches, with no sizes to estimate.
 
 ## The TUI
 
