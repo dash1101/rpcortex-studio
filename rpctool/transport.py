@@ -52,8 +52,33 @@ def comports(tries=5):
             return list(list_ports.comports())
         except (TypeError, ValueError, OSError):
             if i == tries - 1:
+                if sys.platform.startswith("linux"):
+                    return _linux_ports_skipping_broken()
                 raise
             time.sleep(0.3)
+
+
+# pyserial's own list (serial/tools/list_ports_linux.py), one device at a time, so
+# that a device still half gone is left out rather than failing the list: with a
+# Pico and a Pico 2 going through BOOTSEL beside it, an ESP32-S3's flash met a gap
+# longer than the retries above.
+_LINUX_TTYS = ("/dev/ttyS*", "/dev/ttyUSB*", "/dev/ttyXRUSB*", "/dev/ttyACM*", "/dev/ttyAMA*",
+               "/dev/rfcomm*", "/dev/ttyAP*")
+
+
+def _linux_ports_skipping_broken():
+    import glob
+    from serial.tools import list_ports_linux
+    out = []
+    for pattern in _LINUX_TTYS:
+        for dev in glob.glob(pattern):
+            try:
+                info = list_ports_linux.SysFS(dev)
+            except (TypeError, ValueError, OSError):
+                continue                 # coming or going: not a port this moment
+            if info.subsystem != "platform":
+                out.append(info)
+    return out
 
 
 def _gone_errors():

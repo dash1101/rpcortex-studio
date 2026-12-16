@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- Listing serial ports no longer fails while another board is half way through leaving the bus. With a Pico and a Pico 2 going through BOOTSEL beside it, an ESP32-S3's `rpc flash` stopped with a TypeError from pyserial; after the retries, the list is now read one port at a time and a port that is coming or going is left out.
 - **A slow DNS lookup no longer ends a bridged fetch.** Before fetching for a board, `rpc` looks the server's name up, to refuse the computer itself and (for `rpc bridge`) its network. That lookup ran on the thread that tells the board the computer is still working, so a resolver slower than the board's 10 seconds read as the computer having gone away: "the computer did not answer for 10 s", seen on a Pico 2 fetching `latest.json`. The check now runs with the fetch, and the board hears from the computer every two seconds throughout.
 - **The desktop app no longer blames another program when it is not allowed to open a serial port.** On Linux, an account outside the dialout group was told "Another program has this port open", which sent people looking in the wrong place. A refusal for lack of permission now has its own message, which names the group. A port that really is held by another program says what it always did.
 - After `rpc flash` on a board with Wi-Fi, installing the system packages no longer reports a failure when the board is already fetching them itself at boot. Studio waits for the board's own fetch (up to three minutes) and installs only what is still missing.
