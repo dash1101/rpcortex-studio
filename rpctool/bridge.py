@@ -266,13 +266,10 @@ class Bridge(object):
         say = lambda text: self._line(write, text)
         say("FWAIT {}".format(rid))
         t0 = time.monotonic()
-        try:
-            self.policy.check(url)
-        except Refused as e:
-            self.log("bridge: {} {} refused: {}".format(method, url, e.msg))
-            say("FDONE {} err {} {}".format(rid, e.code, e.msg))
-            self.served.append((method, url, e.code, 0))
-            return leftover
+        # The policy check runs on the worker (_fetch), not here: it resolves the
+        # host name, and a resolver slower than the device's 10 s quiet limit held
+        # back every FWAIT, so the device gave up on a computer that was still
+        # working ("did not answer for 10 s", a Pico 2 at night).
         self.log("bridge: {} {}".format(method, url))
 
         q = queue.Queue()
@@ -285,7 +282,8 @@ class Bridge(object):
             stop.set()
             if code:
                 say("FDONE {} err {} {}".format(rid, code, msg))
-                self.log("bridge: {} {} failed: {}".format(method, url, msg))
+                self.log("bridge: {} {} {}: {}".format(method, url,
+                                                       "refused" if code == "refused" else "failed", msg))
                 self.served.append((method, url, code, got))
             else:
                 say("FDONE {} ok".format(rid))
@@ -399,6 +397,7 @@ class Bridge(object):
 
     def _fetch(self, method, url, headers, body, q, stop):
         try:
+            self.policy.check(url)               # Refused is answered below
             req = Request(url, data=body if body or method in ("POST", "PUT", "PATCH") else None,
                           method=method)
             agent = None

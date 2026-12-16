@@ -262,6 +262,50 @@ class TestExec(BridgeBase):
                          "not sent when nothing redirected")
 
 
+class TestSlowLookup(BridgeBase):
+    """The policy check resolves the host name (to refuse this computer and its
+    network). A resolver that takes longer than the device's quiet limit must
+    not read to the device as the computer having gone away: FWAIT keeps
+    coming while it runs. Seen on a Pico 2 at night, 'did not answer for 10 s'
+    on a fetch of latest.json."""
+
+    def test_fwait_flows_while_the_name_resolves(self):
+        d = self.make()
+        self.dev.bridge_quiet = 1.0
+        real_check = self.bridge.policy.check
+
+        def slow_check(url):
+            time.sleep(2.0)                 # a resolver past the quiet limit
+            return real_check(url)
+        self.bridge.policy.check = slow_check
+        old = _bridge.WAIT_EVERY
+        _bridge.WAIT_EVERY = 0.3
+        try:
+            r = d.exec("curl {}/small.txt".format(self.url))
+        finally:
+            _bridge.WAIT_EVERY = old
+        self.assertEqual((r.rc, r.text), (0, "hello through the bridge\n"), self.dev.bridge_fetches)
+
+    def test_a_slow_refusal_still_refuses(self):
+        d = self.make(_bridge.Policy(allow=["example.com"]))
+        self.dev.bridge_quiet = 1.0
+        real_check = self.bridge.policy.check
+
+        def slow_check(url):
+            time.sleep(2.0)
+            return real_check(url)
+        self.bridge.policy.check = slow_check
+        old = _bridge.WAIT_EVERY
+        _bridge.WAIT_EVERY = 0.3
+        try:
+            r = d.exec("curl {}/small.txt".format(self.url))
+        finally:
+            _bridge.WAIT_EVERY = old
+        self.assertEqual(r.rc, 1)
+        self.assertIn("allowlist", r.text)
+        self.assertTrue(any("refused" in x for x in self.log), self.log)
+
+
 class TestPolicy(BridgeBase):
     def test_allowlist_refuses(self):
         d = self.make(_bridge.Policy(allow=["example.com"]))
