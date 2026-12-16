@@ -712,14 +712,29 @@ class PortListWhileABoardRestarts(unittest.TestCase):
         self.assertEqual(len(calls), 3)
 
     def test_one_that_keeps_failing_says_so(self):
+        # Elsewhere than Linux, where there is no per-port reading to fall back on.
         from serial.tools import list_ports
 
         def broken():
             raise TypeError("gone")
 
         with mock.patch.object(list_ports, "comports", broken), \
+                mock.patch.object(transport.sys, "platform", "darwin"), \
                 mock.patch("time.sleep", lambda s: None):
             self.assertRaises(TypeError, transport.comports)
+
+    def test_on_linux_it_reads_port_by_port_instead(self):
+        # test_comports.py has the broken device left out of the list.
+        from serial.tools import list_ports
+
+        def broken():
+            raise TypeError("gone")
+
+        with mock.patch.object(list_ports, "comports", broken), \
+                mock.patch.object(transport.sys, "platform", "linux"), \
+                mock.patch("glob.glob", lambda pat: []), \
+                mock.patch("time.sleep", lambda s: None):
+            self.assertEqual(transport.comports(), [])
 
 if __name__ == "__main__":
     unittest.main()
