@@ -12,7 +12,8 @@ import time
 from .errors import DeviceGone, RpcError
 
 # Raspberry Pi's vendor ID; RPCortex uses its own product ID in that space
-# (os/usb_descriptors.c) and names itself "RPCortex" by "Nova Labs".
+# (os/usb_descriptors.c) and names itself "RPCortex" by "Nova Labs" (current
+# firmware) or "Phylax" (after the rename). Both are recognised.
 RPI_VID = 0x2E8A
 RPC_PID = 0x0011
 BOOTSEL_PIDS = {0x0003: "RP2040", 0x000F: "RP2350"}
@@ -216,7 +217,7 @@ class PortInfo(object):
     @property
     def rpcortex(self):
         return (self.pid == RPC_PID or "rpcortex" in self.product.lower()
-                or "nova labs" in self.manufacturer.lower())
+                or any(m in self.manufacturer.lower() for m in ("nova labs", "phylax")))
 
     def label(self):
         ids = "{:04X}:{:04X}".format(self.vid or 0, self.pid or 0)

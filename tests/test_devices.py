@@ -736,5 +736,19 @@ class PortListWhileABoardRestarts(unittest.TestCase):
                 mock.patch("time.sleep", lambda s: None):
             self.assertEqual(transport.comports(), [])
 
+
+class TestManufacturerNames(unittest.TestCase):
+    """A board is RPCortex by its product ID, or by either maker name: firmware
+    built before the Phylax rename says "Nova Labs", later firmware "Phylax"."""
+
+    def test_either_maker_name(self):
+        for maker in ("Nova Labs", "Phylax", "Phylax LLC"):
+            p = transport.PortInfo("/dev/x", vid=0x2E8A, pid=0x000A, manufacturer=maker)
+            self.assertTrue(p.rpcortex, maker)
+
+    def test_other_maker_is_not_rpcortex(self):
+        p = transport.PortInfo("/dev/x", vid=0x2E8A, pid=0x000A, manufacturer="Raspberry Pi")
+        self.assertFalse(p.rpcortex)
+
 if __name__ == "__main__":
     unittest.main()
