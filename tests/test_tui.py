@@ -927,6 +927,21 @@ class TestFirmwarePlan(unittest.TestCase):
                           self.manifest("2.0.700"))
         self.assertEqual(p.state, "noboard")
 
+    def test_a_patch_on_a_release_candidate(self):
+        # -rcN.M is a patch on rcN (v2.0.1210-rc2.1). The label is shown whole, and
+        # the build alone decides what is newer.
+        self.assertEqual(firmware.display_ver({"desc": "RPCortex v2.0.1210-rc2.1 Vela II for pico2_w"}),
+                         "v2.0.1210-rc2.1")
+        self.assertEqual(firmware.display_ver({"desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w"}),
+                         "v2.0.1134-rc2")
+        self.assertEqual(firmware.display_ver({"desc": "RPCortex v2.0.1210-rc2.1. Vela II"}), "v2.0.1210-rc2.1")
+        r = firmware.Running({"os": "v2.0.1210-rc2.1", "build": "1210", "board": "pico2_w"})
+        self.assertEqual((r.comparable, r.display), ("2.0.1210", "v2.0.1210-rc2.1"))
+        p = self.run_("v2.0.1134-rc2", "1134", "2.0.1210")
+        self.assertEqual((p.state, p.force), ("update", False))
+        p = self.run_("v2.0.1210-rc2.1", "1210", "2.0.1210")
+        self.assertEqual(p.state, "current")
+
     def test_uf2_source(self):
         entry = {"name": "pico2_w", "ver": "2.0.640",
                  "url": "https://h/releases/rpcortex-v2-pico2_w.bin"}

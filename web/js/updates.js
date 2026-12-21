@@ -162,7 +162,7 @@ export function sniffImage(data) {
   const n = Math.min(data.length, 2 << 20);
   let text = "";
   for (let i = 0; i < n; i += 0x8000) text += String.fromCharCode.apply(null, data.subarray(i, Math.min(n, i + 0x8000)));
-  const v = /v2\.\d+(?:\.\d+)?(?:-[a-z0-9]+)?/.exec(text);
+  const v = /v2\.\d+(?:\.\d+)?(?:-[a-z0-9]+(?:\.[0-9]+)*)?/.exec(text);
   const k = /rpcimage:([a-z0-9-]+)/.exec(text);
   return { version: v ? v[0] : null, variant: k ? k[1] : null, chip: binChip(data) };
 }

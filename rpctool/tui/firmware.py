@@ -128,7 +128,7 @@ def display_ver(ver):
     """What to call a release: a manifest entry (its desc carries the label, as
     in "RPCortex v2.0.640-beta Vela II for pico2_w") or a bare version string."""
     if isinstance(ver, dict):
-        m = re.search(r"\bv\d+\.\d+(?:\.\d+)?(?:-[a-z0-9]+)?", ver.get("desc") or "")
+        m = re.search(r"\bv\d+\.\d+(?:\.\d+)?(?:-[a-z0-9]+(?:\.[0-9]+)*)?", ver.get("desc") or "")
         if m:
             return m.group(0)
         ver = ver.get("ver", "")

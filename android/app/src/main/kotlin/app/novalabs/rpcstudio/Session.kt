@@ -508,7 +508,7 @@ class Session(app: Application) : AndroidViewModel(app) {
                 val e = (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optString("name") == board }
                     ?: throw RpcError("No release is listed for $board.")
                 val desc = e.optString("desc")
-                val name = Regex("\\bv\\d+\\.\\d+(?:\\.\\d+)?(?:-[a-z0-9]+)?").find(desc)?.value ?: "v" + e.optString("ver")
+                val name = Regex("\\bv\\d+\\.\\d+(?:\\.\\d+)?(?:-[a-z0-9]+(?:\\.[0-9]+)*)?").find(desc)?.value ?: "v" + e.optString("ver")
                 post { latest = Release(e.optString("ver"), name, e.optLong("size"), e.optString("url")) }
             } catch (e: Exception) {
                 post { say("The latest release could not be read: ${e.message}", Kind.WARN) }

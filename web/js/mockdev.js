@@ -701,7 +701,7 @@ export class MockDevice {
         const sp = data.length > at + 8 ? v.getUint32(at, true) : 0, entry = data.length > at + 8 ? v.getUint32(at + 4, true) : 0;
         let text = "";
         for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode.apply(null, data.subarray(i, i + 0x8000));
-        const ver = /v2\.\d+(?:\.\d+)?(?:-[a-z0-9]+)?/.exec(text);
+        const ver = /v2\.\d+(?:\.\d+)?(?:-[a-z0-9]+(?:\.[0-9]+)*)?/.exec(text);
         if (sp >= 0x20000000 && sp < 0x20090000 && entry >= 0x10000000 && entry < 0x10200000 && ver) {
           head = ["RPCIMG", this.board, ver[0], (/^v\d+\.\d+\.(\d+)/.exec(ver[0]) || [0, "0"])[1]];
         }
