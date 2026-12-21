@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for reporting it. The version of Studio, the computer's system and the board's `ver` are what make a bug fixable.
 
-        - A security problem goes to support@novalabs.app instead of an issue (SECURITY.md).
+        - A security problem goes to support@phylaxlabs.app instead of an issue (SECURITY.md).
         - A problem on the board itself, the same at its own console with no computer attached, belongs in [RPCortex](https://github.com/dash1101/RPCortex/issues).
         - Questions are quicker on [Discord](https://discord.gg/hcEWwSNDBa).
   - type: dropdown
@@ -19,7 +19,7 @@ body:
         - rpc (the command-line tool)
         - rpc tui (the full-screen app)
         - RPC Studio desktop app
-        - Browser tool (rpc.novalabs.app/studio)
+        - Browser tool (rpc.phylaxlabs.app/studio)
         - Android app
         - The network bridge
         - rpc gateway (SSH to a wired board)

@@ -15,7 +15,7 @@ body:
         - rpc (the command-line tool)
         - rpc tui (the full-screen app)
         - RPC Studio desktop app
-        - Browser tool (rpc.novalabs.app/studio)
+        - Browser tool (rpc.phylaxlabs.app/studio)
         - Android app
         - All of them
     validations:

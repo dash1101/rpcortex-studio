@@ -9,7 +9,7 @@
 [RPCortex](https://github.com/dash1101/RPCortex), the OS ·
 **RPCortex Studio**, the tools for the computer ·
 [RPCortex-repo](https://github.com/dash1101/RPCortex-repo), the packages ·
-[rpc.novalabs.app](https://rpc.novalabs.app)
+[rpc.phylaxlabs.app](https://rpc.phylaxlabs.app)
 
 The computer's side of an [RPCortex](https://github.com/dash1101/RPCortex) v2
 device. It talks to the device over its USB serial console using the link
@@ -22,7 +22,7 @@ Three ways to use it on a computer, and an app for Android ([below](#on-android)
 
 - **RPC Studio for the desktop** ([below](#the-desktop-app)), a window with the
   device, its files, packages, firmware and a terminal, in Orbit's themes. The same
-  page runs in a browser at [rpc.novalabs.app/studio](https://rpc.novalabs.app/studio/).
+  page runs in a browser at [rpc.phylaxlabs.app/studio](https://rpc.phylaxlabs.app/studio/).
 - **`rpcortex-studio`** with nothing after it opens the full-screen app (`rpc
   tui`): the device, its files, packages, firmware, logs and tasks, and a
   terminal.
@@ -62,7 +62,7 @@ python3 rpc.py info          # or: python3 -m rpctool info
 Firmware, Device, Image and Settings, over the same link protocol (`web/js/link.js`), drawn
 the way Orbit is (titled boxes, a rail of tiles, a status line, and Orbit's themes). In Chrome or
 Edge it uses Web Serial; the RPCortex site serves a copy
-(`tools/sync-studio.sh` in the site's repository copies it from here, to rpc.novalabs.app/studio/).
+(`tools/sync-studio.sh` in the site's repository copies it from here, to rpc.phylaxlabs.app/studio/).
 
 `desktop/` puts that page in a window of its own, with Tauri (Rust and the system's
 own web view, so the program is a few megabytes). The web views have no Web Serial,
@@ -243,7 +243,7 @@ runs link mode only on that connection. The channel is the board's own (LINK.md,
 the browser as a key that can be used but not read out of it, every connection makes
 fresh session keys, and nothing secret ever goes over the air. `bt link list` on the
 board shows the paired browsers, `bt link revoke <id>` removes one, and **Forget**
-on the Connect tab removes it from the browser. The hosted copy on rpc.novalabs.app
+on the Connect tab removes it from the browser. The hosted copy on rpc.phylaxlabs.app
 keeps its pairings under that site's address.
 
 The desktop app has no Bluetooth: the system web views it uses do not offer Web
