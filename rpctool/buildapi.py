@@ -53,7 +53,7 @@ TOKEN_HEADER = "X-RPC-Token"
 
 # Pages that may use the API from another origin: the RPCortex site's copy of the
 # browser tool, and the desktop app's page.
-SITE_ORIGINS = ("https://rpc.novalabs.app", "tauri://localhost", "http://tauri.localhost",
+SITE_ORIGINS = ("https://rpc.phylaxlabs.app", "https://rpc.novalabs.app", "tauri://localhost", "http://tauri.localhost",
                 "https://tauri.localhost")
 LOOPBACK_NAMES = ("localhost", "127.0.0.1", "[::1]", "::1")
 

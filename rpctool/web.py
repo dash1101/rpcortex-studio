@@ -33,7 +33,7 @@ TYPES = {
 }
 
 
-HOSTED_URL = "https://rpc.novalabs.app/studio/"
+HOSTED_URL = "https://rpc.phylaxlabs.app/studio/"
 
 
 def find_web_dir(explicit=None):
