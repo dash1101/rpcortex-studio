@@ -4,7 +4,7 @@ A board running firmware from v2.0.69x has a second USB serial port, "RPCortex
 Network", that carries nothing but bridge frames (LINK.md, "The network port").
 This finds those ports, opens each one, offers the bridge, and answers whatever
 the board asks for, from any task on it: a background job, a service, a package's
-own work, a Nova D1 menu. When a board is unplugged or restarts it waits for the
+own work, a Phylax D1 menu. When a board is unplugged or restarts it waits for the
 port to come back and offers again.
 
 The console is not involved, so `rpc term`, `rpc exec`, Studio and the browser

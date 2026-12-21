@@ -12,8 +12,8 @@ import time
 from .errors import DeviceGone, RpcError
 
 # Raspberry Pi's vendor ID; RPCortex uses its own product ID in that space
-# (os/usb_descriptors.c) and names itself "RPCortex" by "Nova Labs" (current
-# firmware) or "Phylax" (after the rename). Both are recognised.
+# (os/usb_descriptors.c) and names itself "RPCortex" by "Phylax", or by "Nova Labs"
+# on firmware from before the rename. Both are recognised.
 RPI_VID = 0x2E8A
 RPC_PID = 0x0011
 BOOTSEL_PIDS = {0x0003: "RP2040", 0x000F: "RP2350"}

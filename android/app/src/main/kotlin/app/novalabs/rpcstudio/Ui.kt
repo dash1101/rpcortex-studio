@@ -404,7 +404,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
         }
         LegendBox("about") {
             Txt("RPC Studio ${SelfUpdate.installedVersion(ctx)} for Android", bold = true)
-            Note("By NovaLabs. Talks to boards running RPCortex v2 (Vela II) over the link protocol, the same as `rpc` on a computer.")
+            Note("By Phylax. Talks to boards running RPCortex v2 (Vela II) over the link protocol, the same as `rpc` on a computer.")
             Spacer(Modifier.height(6.dp))
             LinkOut("source and releases", "https://github.com/${SelfUpdate.REPO}")
             LinkOut("RPCortex", "https://rpc.novalabs.app")

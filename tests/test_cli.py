@@ -590,6 +590,20 @@ class TestPortsAndFlash(CliCase):
             with self.assertRaises(support.cli.RpcError):
                 transport.choose_port(None)
 
+    def test_a_board_is_recognised_by_either_maker_name(self):
+        # The firmware names its USB maker "Phylax"; boards on firmware from before
+        # the rename say "Nova Labs". Both are RPCortex, even on a product id or
+        # product string that does not say so.
+        for maker in ("Phylax", "Nova Labs"):
+            p = transport.PortInfo("/dev/p", "", 0x2E8A, 0x000A, maker, "Pico", "")
+            self.assertTrue(p.rpcortex, maker)
+        other = transport.PortInfo("/dev/o", "", 0x2E8A, 0x000A, "Raspberry Pi", "Pico", "")
+        self.assertFalse(other.rpcortex)
+        a = transport.PortInfo("/dev/a", "", 0x2E8A, 0x000A, "", "Pico", "")
+        b = transport.PortInfo("/dev/b", "", 0x2E8A, 0x0011, "Phylax", "RPCortex", "")
+        with support.no_real_ports(), mock.patch.object(transport, "list_candidates", lambda **kw: [a, b]):
+            self.assertEqual(transport.choose_port(None), "/dev/b")
+
     def test_an_esp32_on_its_own_usb_is_used_when_it_is_the_only_board(self):
         esp32 = [("/dev/ttyACM4", "esp32", "ESP32 (Espressif USB)")]
         with support.no_real_ports(), mock.patch.object(support.esp, "list_ports", lambda: esp32):
