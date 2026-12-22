@@ -170,9 +170,10 @@ export function sniffImage(data) {
 const UF2_MAGIC = [0x0a324655, 0x9e5d5157];
 const FAMILY = { 0xe48bff56: "RP2040", 0xe48bff59: "RP2350", 0xe48bff5a: "RP2350", 0xe48bff5b: "RP2350" };
 
-// The chip a .uf2 is for, from its blocks' family IDs. The first block of an
-// RP2350 image is an "absolute" one (0xe48bff57) that both chips accept, so
-// that one is skipped.
+// The chip a .uf2 is for, from its blocks' family IDs. An "absolute" block
+// (0xe48bff57) says nothing by itself; RPCortex's RP2350 images are absolute
+// from end to end and start with a partition table at the start of flash, which
+// only an RP2350 has (the same rule as rpctool/flash.py).
 export function uf2Chip(data) {
   if (!data || data.length < 512 || data.length % 512) return null;
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -182,6 +183,8 @@ export function uf2Chip(data) {
     if (!(flags & 0x2000)) continue;
     const chip = FAMILY[v.getUint32(o + 28, true)];
     if (chip) return chip;
+    if (v.getUint32(o + 28, true) === 0xe48bff57 && v.getUint32(o + 12, true) === 0x10000000 &&
+        v.getUint32(o + 32, true) === 0xffffded3) return "RP2350";
   }
   return null;
 }

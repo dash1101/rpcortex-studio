@@ -120,6 +120,12 @@ test("which chip an image is for, and which a BOOTSEL drive is", () => {
   eq(sniffImage(fakeBin("RP2040")), { version: "v2.0.640-beta", variant: "standard", chip: "RP2040" });
   eq(uf2Chip(fakeUf2(0xe48bff56)), "RP2040");
   eq(uf2Chip(fakeUf2(0xe48bff59, 3, true)), "RP2350", "past the absolute block an RP2350 image starts with");
+  const abs = fakeUf2(0xe48bff57);                       // absolute from end to end: says nothing by itself
+  eq(uf2Chip(abs), null, "an absolute image without a partition table");
+  const dv = new DataView(abs.buffer, abs.byteOffset, abs.byteLength);
+  dv.setUint32(12, 0x10000000, true);
+  dv.setUint32(32, 0xffffded3, true);
+  eq(uf2Chip(abs), "RP2350", "a partition table at the start of flash is an RP2350's");
   eq(uf2Chip(new Uint8Array(512)), null, "not a uf2");
   eq(bootselChip("UF2 Bootloader v1.0\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n"), "RP2350");
   eq(bootselChip("UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n"), "RP2040");
