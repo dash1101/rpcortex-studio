@@ -407,7 +407,7 @@ fun StudioApp(s: Session, onConnect: (android.hardware.usb.UsbDevice) -> Unit) {
             Note("By Phylax. Talks to boards running RPCortex v2 (Vela II) over the link protocol, the same as `rpc` on a computer.")
             Spacer(Modifier.height(6.dp))
             LinkOut("source and releases", "https://github.com/${SelfUpdate.REPO}")
-            LinkOut("RPCortex", "https://rpc.novalabs.app")
+            LinkOut("RPCortex", "https://rpc.phylaxlabs.app")
             LinkOut("report a problem", "https://github.com/${SelfUpdate.REPO}/issues")
         }
         Spacer(Modifier.height(24.dp))
@@ -797,7 +797,7 @@ private fun displayName(ctx: android.content.Context, uri: Uri): String? =
         LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, p.line).padding(8.dp), state = list) {
             if (s.runLog.isEmpty()) item {
                 Note("A command here runs on the board as at its prompt, and its output comes back. Interactive programs " +
-                     "(editors, the Nova D1 GUI) need a terminal: use the board's own console or SSH.")
+                     "(editors, the Phylax D1 GUI) need a terminal: use the board's own console or SSH.")
             }
             items(s.runLog.size) { i ->
                 val t = s.runLog[i]
