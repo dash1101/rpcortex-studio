@@ -271,7 +271,9 @@ class PhylaxD2(unittest.TestCase):
                              for n in image.ORDER if board in image.CAN[n]]}
 
     def test_its_standard_image(self):
-        self.assertEqual(image.standard("phylax_d2"), image.standard("pico2_w") + self.OWN)
+        # Its pins are not the add-on drivers', and Bluetooth input is not in its image yet.
+        shared = [n for n in image.standard("pico2_w") if n not in ("btinput", "peripherals")]
+        self.assertEqual(image.standard("phylax_d2"), shared + self.OWN)
         p = image.plan(self.snap("phylax_d2"), without=("ui",))
         self.assertEqual((p["errors"], p["taken"], p["variant"]), ([], ["maps", "messages"], "noui"))
         self.assertEqual(p["without_args"], ["phylaxui"])

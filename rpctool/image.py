@@ -30,7 +30,8 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
 ESP32_BOARDS = ("esp32s3",)
-# The Phylax D2: a Pico 2 W's features and three of its own (the last rows of FEATURES).
+# The Phylax D2: a Pico 2 W's features but the add-on drivers and Bluetooth input, and three
+# of its own (the last rows of FEATURES).
 D2_BOARDS = ("phylax_d2",)
 _PICO_SDK = BOARDS + D2_BOARDS
 ALL_BOARDS = BOARDS + ESP32_BOARDS + D2_BOARDS
@@ -48,12 +49,13 @@ FEATURES = (
     ("wifi", "wifi", (), _NET, _NET, ("wi-fi", "network", "net")),
     ("bluetooth", "bt", ("wifi",), _RADIO, _RADIO, ("bt",)),
     ("blelink", "ble", ("bluetooth",), _RADIO, _RADIO, ("btlink", "studiolink")),
+    ("btinput", "bti", ("bluetooth",), _RADIO, ("pico2_w",), ("controllers", "gamepad")),
     ("btclassic", "btc", ("bluetooth",), _RADIO, _W2, ("classic", "br", "bredr")),
     ("btaudio", "bta", ("btclassic",), _RADIO, _W2, ("audio", "a2dp")),
     ("ssh", "ssh", ("wifi",), _NET, _NET, ()),
     ("tunnel", "tun", ("wifi",), _NET, _W2, ("vpn", "udp", "pkgnet", "tailnet")),
     ("sd", "sd", (), _PICO_SDK, _PICO_SDK, ("microsd", "sdcard")),
-    ("peripherals", "periph", (), _PICO_SDK, _RP2350, ("periph", "addons")),
+    ("peripherals", "periph", (), BOARDS, ("pico2_w", "pico2"), ("periph", "addons")),
     ("tabs", "tabs", (), _PICO_SDK + ESP32_BOARDS, _RP2350 + ESP32_BOARDS, ("multiplexer",)),
     ("drivers", "drv", (), _PICO_SDK, (), ("driver", "display")),
     ("bigslot", "big", (), ("pico_w",), (), ("big", "noupdate")),
