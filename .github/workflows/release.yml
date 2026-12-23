@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           # esptool is built into the program, for writing ESP32 boards (rpc flash).
-          python -m pip install pyserial==3.5 pyinstaller==6.11.1 esptool==5.1.0
+          python -m pip install pyserial==3.5 cryptography==45.0.7 pyinstaller==6.11.1 esptool==5.1.0
           if [ "$RUNNER_OS" = "Windows" ]; then python -m pip install windows-curses==2.4.0; fi
       - name: Tests
         env: { RPCORTEX_DIR: "${{ github.workspace }}/rpcortex" }

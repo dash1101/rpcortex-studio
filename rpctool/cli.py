@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from . import __version__
-from . import backup as _backup
+from . import backup as _backup, bkfile as _bkfile, devbackup as _devbackup
 from . import boards as _boards
 from . import bridge as _bridge
 from . import flash as _flash
@@ -866,7 +866,117 @@ def cmd_wget(ctx, a):
     return r.rc
 
 
+def _backup_password(new):
+    """The password of an encrypted backup: $RPC_BACKUP_PASSWORD, or asked for."""
+    env = os.environ.get("RPC_BACKUP_PASSWORD")
+    if env:
+        return env
+    if not sys.stdin.isatty():
+        raise RpcError("an encrypted backup needs a password; give it in RPC_BACKUP_PASSWORD")
+    pw = getpass.getpass("Password for this backup{}: ".format(
+        " (nobody can open it without)" if new else ""))
+    if new and getpass.getpass("The same again: ") != pw:
+        raise RpcError("the two are not the same")
+    return pw
+
+
+def _write_private(path, data):
+    """Whole or not at all, and readable by this account alone."""
+    tmp = path + ".part"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def _say_left(keys):
+    out("Left out:")
+    for k in keys:
+        out("  " + _devbackup.LEFT_TEXT.get(k, k))
+
+
+def _device_backup(ctx, a):
+    if a.with_packages or a.with_system:
+        raise RpcError("an encrypted backup always holds the settings and the names of the packages, and "
+                       "never the packages themselves or the device's secrets; leave the --with options away")
+    pw = _backup_password(True)
+    if len(pw) < _bkfile.PASSWORD_MIN:
+        raise RpcError("a backup's password has at least {} letters".format(_bkfile.PASSWORD_MIN))
+    dev = ctx.device()
+    m = _devbackup.collect(dev, progress=lambda path, sz: ctx.progress(posixpath.basename(path)))
+    data = _bkfile.write(pw, m.entries)
+    _bkfile.read(data, pw)
+    _write_private(a.dest, data)
+    out("Backed up {} file{}, {} settings and the names of {} package{} to {} ({}, encrypted)".format(
+        m.files, "" if m.files == 1 else "s", m.settings, m.packages, "" if m.packages == 1 else "s", a.dest,
+        human(len(data))))
+    _say_left(m.left)
+    if not m.can_restore:
+        out("This device's firmware cannot take it back yet: update it before a restore.")
+    return 0
+
+
+def _device_restore(ctx, a):
+    with open(a.src, "rb") as f:
+        data = f.read(_bkfile.FILE_MAX + 1024 * 1024)
+    b = _devbackup.open_backup(data, _backup_password(False))
+    parts = [p for p in (a.parts.split(",") if a.parts else _devbackup.PARTS)]
+    if any(p not in _devbackup.PARTS for p in parts):
+        raise RpcError("--parts takes files, settings and packages, with commas between")
+    if a.skip_packages:
+        parts = [p for p in parts if p != "packages"]
+    if a.skip_system:
+        parts = [p for p in parts if p != "settings"]
+    dev = ctx.device()
+    p = _devbackup.plan(dev, b, parts, only=a.only, home=a.home,
+                        progress=lambda path, sz: ctx.progress(posixpath.basename(path)))
+    out("Backup of {} ({}), made {}".format(b.info.get("board", "?"), b.info.get("os", "?"),
+                                           time.strftime("%Y-%m-%d %H:%M", time.localtime(int(b.info.get("made", "0") or 0)))))
+    for n in p.notes:
+        out(n)
+    if b.left:
+        _say_left(b.left)
+    signs = {"new": "+", "changed": "~", "refused": "!"}
+    for c in p.of("new", "changed", "refused"):
+        out("  {} {:<8} {}{}".format(signs[c.what], c.part, c.path, "  ({})".format(c.why) if c.why else ""))
+    same, todo = len(p.of("same")), p.of("new", "changed")
+    out("{} to add, {} to replace, {} the same already, {} refused".format(
+        len(p.of("new")), len(p.of("changed")), same, len(p.of("refused"))))
+    if a.dry_run:
+        return 0
+    if not todo:
+        return 0
+    if not _devbackup.can_restore(dev):
+        raise NotSupported("this device's firmware cannot take a backup back safely: update it first. "
+                           "Nothing was changed.")
+    if not a.yes:
+        if not sys.stdin.isatty():
+            err("Not asked, since nothing here can answer; --yes does it. Nothing was changed.")
+            return 1
+        sys.stderr.write("Put it back? The device restarts. [y/N] ")
+        sys.stderr.flush()
+        if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+            return 1
+    packages = [c.path for c in p.of("new") if c.part == "packages"]
+    files, sets = _devbackup.apply(dev, b, p, log=err if not a.quiet else None,
+                                   progress=lambda path, sz: ctx.progress(posixpath.basename(path)))
+    out("{} file{} and {} settings are on the device{}".format(
+        files, "" if files == 1 else "s", sets,
+        "; it takes them over while it restarts now." if dev.gone else "."))
+    if packages:
+        out("Packages to install again: rpc install " + " ".join(packages))
+    return 0
+
+
 def cmd_backup(ctx, a):
+    if a.dest.lower().endswith(_bkfile.EXT):
+        return _device_backup(ctx, a)
     dev = ctx.device()
     if dev.mode != "link":
         raise NotSupported("backup needs link mode, which this firmware does not have")
@@ -900,6 +1010,8 @@ def _confirm_system(a):
 
 
 def cmd_restore(ctx, a):
+    if os.path.isfile(a.src) and not a.src.lower().endswith(".zip"):
+        return _device_restore(ctx, a)
     dev = ctx.device()
     log = (lambda s: None) if a.quiet else (lambda s: err(s))
     done, failed = _backup.restore(
@@ -1610,8 +1722,9 @@ def build_parser():
     p.add_argument("remote", nargs="?", default=None)
     p.add_argument("-t", "--timeout", type=float, default=None)
 
-    p = add("backup", cmd_backup, "copy the device's files to a directory or a .zip")
-    p.add_argument("dest", metavar="dir|file.zip")
+    p = add("backup", cmd_backup, "the whole device in one encrypted file (name.rpcbackup), "
+            "or its files in a directory or a .zip, not encrypted")
+    p.add_argument("dest", metavar="name.rpcbackup|dir|file.zip")
     p.add_argument("--with-packages", action="store_true",
                    help="include the installed packages (/os/pkg/*.app)")
     p.add_argument("--with-system", action="store_true",
@@ -1619,7 +1732,13 @@ def build_parser():
                         "and the SSH host key (needs sudo)")
 
     p = add("restore", cmd_restore, "put a backup back on the device")
-    p.add_argument("src", metavar="dir|file.zip")
+    p.add_argument("src", metavar="name.rpcbackup|dir|file.zip")
+    p.add_argument("--parts", metavar="LIST", help="of an encrypted backup, only these: "
+                   "files,settings,packages")
+    p.add_argument("--only", metavar="PATH", action="append",
+                   help="of an encrypted backup, only this file or folder (may be given again)")
+    p.add_argument("--home", metavar="ACCOUNT", help="put the backup's home folder into this "
+                   "account's, for a device where the account has another name")
     p.add_argument("--skip-packages", action="store_true",
                    help="do not reinstall packages the backup holds")
     p.add_argument("--skip-system", action="store_true",
