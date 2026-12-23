@@ -56,7 +56,7 @@ HEAD = struct.Struct("<4sHH")              # 8 bytes
 # The processor each board is, as the package system names it.
 BOARD_ARCH = {
     "pico": "armv6m", "pico_w": "armv6m",
-    "pico2": "armv8m", "pico2_w": "armv8m",
+    "pico2": "armv8m", "pico2_w": "armv8m", "phylax_d2": "armv8m",
     "esp32s3": "xtensa",
 }
 TARGETS = ("armv6m", "armv8m", "wasm", "xtensa")

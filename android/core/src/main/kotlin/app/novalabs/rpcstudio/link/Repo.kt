@@ -28,7 +28,7 @@ object Repo {
     private const val TARGET_MAX = 7           // RepoBuild.target is char[8] on the device
 
     private val BOARD_ARCH = mapOf("pico2_w" to "armv8m", "pico2" to "armv8m", "pico_w" to "armv6m", "pico" to "armv6m",
-                                   "esp32s3" to "xtensa")
+                                   "esp32s3" to "xtensa", "phylax_d2" to "armv8m")
 
     /** What a board's name says it runs, for firmware whose HELLO does not name it. */
     fun boardArch(board: String?): String? {

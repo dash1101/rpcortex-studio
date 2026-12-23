@@ -1698,7 +1698,7 @@ def build_parser():
     q.add_argument("--source", default=None, metavar="DIR",
                    help="the RPCortex checkout (default: $RPCORTEX_SOURCE)")
     q.add_argument("--board", default=None,
-                   help="pico2_w, pico2, pico_w, pico or esp32s3 (default: the board plugged in)")
+                   help="pico2_w, pico2, pico_w, pico, esp32s3 or phylax_d2 (default: the board plugged in)")
     feature_lists(q, "to the board's standard image, as build.sh takes them")
     q = iadd("apply", "back the board up (files, packages, settings, and a copy of the whole "
                       "flash), write an image, then show what changed")

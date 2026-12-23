@@ -259,6 +259,37 @@ class VerifyBackup(unittest.TestCase):
         self.assertTrue(problems)
 
 
+class PhylaxD2(unittest.TestCase):
+    """The D2 has a Pico 2 W's features and three of its own, which no other board hears of."""
+    OWN = ["phylaxui", "maps", "messages"]
+
+    def snap(self, board):
+        std = image.standard(board)
+        return {"board": board, "firmware_kb": 1000, "slot_kb": 4096,
+                "features": [{"name": n, "in": n in std, "flash_kb": 10, "ram_kb": 1, "title": n,
+                              "too_big": False, "module": False}
+                             for n in image.ORDER if board in image.CAN[n]]}
+
+    def test_its_standard_image(self):
+        self.assertEqual(image.standard("phylax_d2"), image.standard("pico2_w") + self.OWN)
+        p = image.plan(self.snap("phylax_d2"), without=("ui",))
+        self.assertEqual((p["errors"], p["taken"], p["variant"]), ([], ["maps", "messages"], "noui"))
+        self.assertEqual(p["without_args"], ["phylaxui"])
+
+    def test_the_other_boards(self):
+        for b in image.ALL_BOARDS:
+            if b == "phylax_d2":
+                continue
+            self.assertFalse(set(self.OWN) & set(image.standard(b)))
+            for name in self.OWN + ["ui", "map", "talk"]:
+                with self.subTest(board=b, name=name):
+                    e = image.plan(self.snap(b), with_=(name,))["errors"]
+                    self.assertEqual(len(e), 1)
+                    self.assertTrue(e[0].startswith("There is no feature called '{}'.".format(name)), e)
+                    self.assertNotIn("phylaxui,", e[0])
+                    self.assertTrue(e[0].endswith("devpkgs."), e)
+
+
 class TheOsTable(unittest.TestCase):
     """The copy of the feature table here against the OS's own tools/features.py."""
 

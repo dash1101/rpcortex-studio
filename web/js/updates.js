@@ -24,9 +24,9 @@ export const RELEASES_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCo
 export const IMAGE_PATH = "/os/update.bin";
 export const ROLLBACK_IMG = "/os/rollback.img";
 
-export const CHIP = { pico2_w: "RP2350", pico2: "RP2350", pico_w: "RP2040", pico: "RP2040", esp32s3: "ESP32-S3" };
-export const RADIO = { pico2_w: true, pico_w: true, pico2: false, pico: false, esp32s3: true };
-export const BOARD_NAMES = { pico2_w: "Pico 2 W", pico2: "Pico 2", pico_w: "Pico W", pico: "Pico", esp32s3: "ESP32-S3" };
+export const CHIP = { pico2_w: "RP2350", pico2: "RP2350", pico_w: "RP2040", pico: "RP2040", esp32s3: "ESP32-S3", phylax_d2: "RP2350" };
+export const RADIO = { pico2_w: true, pico_w: true, pico2: false, pico: false, esp32s3: true, phylax_d2: true };
+export const BOARD_NAMES = { pico2_w: "Pico 2 W", pico2: "Pico 2", pico_w: "Pico W", pico: "Pico", esp32s3: "ESP32-S3", phylax_d2: "Phylax D2" };
 
 // An ESP32 board has no BOOTSEL drive. From a computer it is written with esptool:
 // the release's whole-flash image (<board>.factory.bin, for offset 0, beside the

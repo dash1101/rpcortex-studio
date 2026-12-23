@@ -17,8 +17,13 @@ import { LinkError, RpcError, sha256hex, stripAnsi } from "./link.js";
 
 export const BOARDS = ["pico2_w", "pico_w", "pico2", "pico"];
 export const ESP32_BOARDS = ["esp32s3"];
-export const ALL_BOARDS = [...BOARDS, ...ESP32_BOARDS];
-const RADIO = ["pico2_w", "pico_w"];
+// The Phylax D2: a Pico 2 W's features and three of its own (the last rows of FEATURES).
+export const D2_BOARDS = ["phylax_d2"];
+const PICO_SDK = [...BOARDS, ...D2_BOARDS];
+export const ALL_BOARDS = [...BOARDS, ...ESP32_BOARDS, ...D2_BOARDS];
+const RADIO = ["pico2_w", "pico_w", ...D2_BOARDS];
+const W2 = ["pico2_w", ...D2_BOARDS];
+const RP2350 = ["pico2_w", "pico2", ...D2_BOARDS];
 const NET = [...RADIO, ...ESP32_BOARDS];
 
 // name, tag, requires, the boards that can have it, the boards whose standard image has it, aliases
@@ -26,24 +31,27 @@ export const FEATURES = [
   ["wifi", "wifi", [], NET, NET, ["wi-fi", "network", "net"]],
   ["bluetooth", "bt", ["wifi"], RADIO, RADIO, ["bt"]],
   ["blelink", "ble", ["bluetooth"], RADIO, RADIO, ["btlink", "studiolink"]],
-  ["btclassic", "btc", ["bluetooth"], RADIO, ["pico2_w"], ["classic", "br", "bredr"]],
-  ["btaudio", "bta", ["btclassic"], RADIO, ["pico2_w"], ["audio", "a2dp"]],
+  ["btclassic", "btc", ["bluetooth"], RADIO, W2, ["classic", "br", "bredr"]],
+  ["btaudio", "bta", ["btclassic"], RADIO, W2, ["audio", "a2dp"]],
   ["ssh", "ssh", ["wifi"], NET, NET, []],
-  ["tunnel", "tun", ["wifi"], NET, ["pico2_w"], ["vpn", "udp", "pkgnet", "tailnet"]],
-  ["sd", "sd", [], BOARDS, BOARDS, ["microsd", "sdcard"]],
-  ["peripherals", "periph", [], BOARDS, ["pico2_w", "pico2"], ["periph", "addons"]],
-  ["tabs", "tabs", [], [...BOARDS, ...ESP32_BOARDS], ["pico2_w", "pico2", "esp32s3"], ["multiplexer"]],
-  ["drivers", "drv", [], BOARDS, [], ["driver", "display"]],
+  ["tunnel", "tun", ["wifi"], NET, W2, ["vpn", "udp", "pkgnet", "tailnet"]],
+  ["sd", "sd", [], PICO_SDK, PICO_SDK, ["microsd", "sdcard"]],
+  ["peripherals", "periph", [], PICO_SDK, RP2350, ["periph", "addons"]],
+  ["tabs", "tabs", [], [...PICO_SDK, ...ESP32_BOARDS], [...RP2350, ...ESP32_BOARDS], ["multiplexer"]],
+  ["drivers", "drv", [], PICO_SDK, [], ["driver", "display"]],
   ["bigslot", "big", [], ["pico_w"], [], ["big", "noupdate"]],
-  ["devpkgs", "dev", [], BOARDS, [], ["dev", "dev-packages", "devpackages"]],
+  ["devpkgs", "dev", [], PICO_SDK, [], ["dev", "dev-packages", "devpackages"]],
+  ["phylaxui", "ui", [], D2_BOARDS, D2_BOARDS, ["interface", "ui"]],
+  ["maps", "maps", ["phylaxui"], D2_BOARDS, D2_BOARDS, ["map"]],
+  ["messages", "msg", ["phylaxui"], D2_BOARDS, D2_BOARDS, ["talk"]],
 ];
 
 // name, package, the firmware features it runs on, boards, system
 export const MODULES = [
-  ["scan", "hwkit", ["drivers"], BOARDS, false],
-  ["top", "top", [], BOARDS, true],
-  ["fetch", "fetch", [], BOARDS, true],
-  ["settings", "settings", [], BOARDS, true],
+  ["scan", "hwkit", ["drivers"], PICO_SDK, false],
+  ["top", "top", [], PICO_SDK, true],
+  ["fetch", "fetch", [], PICO_SDK, true],
+  ["settings", "settings", [], PICO_SDK, true],
 ];
 
 export const ORDER = FEATURES.map((f) => f[0]);
@@ -61,6 +69,9 @@ export const ESTIMATE_NOTE = "An estimate from the board's measured table (each 
 
 export const canonical = (name) => ALIAS[String(name || "").trim().toLowerCase()] || null;
 export const isModule = (name) => name in MODULE_BY;
+
+// The features to speak of on a board: all but the D2's own on another board (image.py for_board).
+export const forBoard = (board) => ORDER.filter((n) => D2_BOARDS.includes(board) || CAN[n] !== D2_BOARDS);
 
 export function splitNames(text) {
   if (text == null) return [];
@@ -203,11 +214,12 @@ export function plan(snap, withNames = [], withoutNames = []) {
   const cur = ORDER.filter((n) => rows[n] && rows[n].in);
   const errors = [], warnings = [], modules = [];
   const known = ALL_BOARDS.includes(board);
+  const here = forBoard(board);
   const names = (list, how) => {
     const out = [];
     for (const n of splitNames(list)) {
       const c = canonical(n);
-      if (!c) errors.push(`There is no feature called '${n}'. The features are: ${ORDER.join(", ")}.`);
+      if (!c || (ORDER.includes(c) && !here.includes(c))) errors.push(`There is no feature called '${n}'. The features are: ${here.join(", ")}.`);
       else if (isModule(c)) {
         if (!MODULE_BY[c][3].includes(board)) errors.push(`A ${board} cannot have the ${c} module.`);
         else modules.push([c, how]);

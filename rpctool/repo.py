@@ -26,6 +26,7 @@ REPO_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCortex-repo/main/re
 BOARD_ARCH = {
     "pico2_w": "armv8m",
     "pico2": "armv8m",
+    "phylax_d2": "armv8m",
     "pico_w": "armv6m",
     "pico": "armv6m",
 }

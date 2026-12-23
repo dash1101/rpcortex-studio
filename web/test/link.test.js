@@ -262,7 +262,7 @@ test("repository rules match the device", async () => {
     ["armv8m, xtensa", "armv6m", false], ["xtensa,armv6m", "armv6m", true],
     ["wasm", "armv6m", true], ["wasm", "xtensa", true]];
   for (const [a, m, want] of cases) eq(archRunsHere(a, m), want, `${a} on ${m}`);
-  eq([boardArch("pico2_w"), boardArch("pico"), boardArch("x")], ["armv8m", "armv6m", null]);
+  eq([boardArch("pico2_w"), boardArch("pico"), boardArch("phylax_d2"), boardArch("x")], ["armv8m", "armv6m", "armv8m", null]);
   const blob = makeApp("t");
   const good = await sha256hex(blob);
   const idx = parseIndex({ packages: [

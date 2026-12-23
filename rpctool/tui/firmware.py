@@ -34,7 +34,8 @@ MANIFEST_URL = RELEASES_BASE + "latest.json"        # MANIFEST_URL in os/shell/u
 HISTORY_URL = RELEASES_BASE + "releases.json"
 
 # The boot ROM's drive, by chip.
-CHIPS = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040"}
+CHIPS = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040",
+         "phylax_d2": "RP2350"}
 
 
 class Running(object):
