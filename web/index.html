@@ -297,6 +297,21 @@
       <section class="box"><h2 class="lg">output</h2>
         <pre class="out" id="device-out"></pre>
       </section>
+      <section class="box" id="backup-block" hidden><h2 class="lg">backup</h2>
+        <p>One encrypted file with the device's files, its settings and the names of its packages. It goes back onto this device or another one, all of it or the parts you choose.</p>
+        <div class="row">
+          <button class="primary" id="bk-make">Back up this device</button>
+          <button id="bk-choose">Restore a backup</button>
+          <input type="file" id="bk-file" accept=".rpcbackup" hidden>
+        </div>
+        <p class="hint" id="bk-state" aria-live="polite"></p>
+        <div id="bk-plan" hidden></div>
+        <h3 class="sub-h">Never in it</h3>
+        <ul class="bk-left" id="bk-left"></ul>
+      </section>
+      <section class="box" id="trust-block" hidden><h2 class="lg">this computer</h2>
+        <div id="trust-body" aria-live="polite"></div>
+      </section>
       <section class="box" id="ble-pair-block" hidden><h2 class="lg">bluetooth</h2>
         <p class="hint" id="ble-pair-status">Pair this browser to reach this board without a cable. Pairing proves your password to the board over this cable; the key it hands back stays in this browser and cannot be read out of it, and nothing secret ever goes over the air.</p>
         <div class="row">

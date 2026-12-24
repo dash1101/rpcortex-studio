@@ -7,6 +7,7 @@ import argparse
 import getpass
 import glob
 import os
+import platform
 import posixpath
 import re
 import shutil
@@ -26,6 +27,7 @@ from . import repo as _repo
 from . import scan as _scan
 from . import term as _term
 from . import transport
+from . import trust as _trust
 from . import web as _web
 from .device import Device
 from .errors import DeviceGone, LinkError, NotSupported, RpcError
@@ -1027,6 +1029,29 @@ def cmd_restore(ctx, a):
     return 1 if failed else 0
 
 
+def cmd_trust(ctx, a):
+    dev = ctx.device()
+    if a.what == "pair":
+        name = a.name or "rpc on " + (platform.node() or "a computer")
+        _trust.pair(dev, name[:32], on_code=lambda c: err(
+            "The device is asking whether to trust this computer. Say yes there only if it "
+            "shows {} {}.".format(c[:3], c[3:])))
+        out("Trusted. RPC Studio's page can now ask to use the device's radios; each time "
+            "somebody has to allow it on the device.")
+        return 0
+    if a.what == "forget":
+        out("Forgotten here. Take this computer off the device's own list too: Settings, Computers."
+            if _trust.forget(dev) else "This computer is not paired with that device.")
+        return 0
+    s = _trust.sign_in(dev)
+    if s is None:
+        out("This computer is not paired with that device: rpc trust pair")
+        return 1
+    out('Trusted as "{}". Copies of messages are {}.'.format(
+        s.get("name", "").replace("%20", " ").replace("%25", "%"), "on" if s.get("messages") == "1" else "off"))
+    return 0
+
+
 def cmd_reboot(ctx, a):
     dev = ctx.device()
     path = dev.t.name
@@ -1746,6 +1771,10 @@ def build_parser():
     p.add_argument("-y", "--yes", action="store_true",
                    help="replace the system files without asking")
     p.add_argument("-n", "--dry-run", action="store_true", help="say what would be done")
+
+    p = add("trust", cmd_trust, "be a computer a Phylax D2 trusts: pair, look, or forget it")
+    p.add_argument("what", nargs="?", choices=("status", "pair", "forget"), default="status")
+    p.add_argument("--name", help="what the device calls this computer")
 
     p = add("reboot", cmd_reboot, "restart the device")
     p.add_argument("--wait", type=float, nargs="?", const=60.0, default=None,

@@ -86,7 +86,10 @@ function sharedDevice() {
   if (shared && !shared.gone) return shared;
   // ?demo&login starts it at its login prompt (root's password is demo).
   const login = new URLSearchParams(location.search).has("login");
-  shared = new MockDevice({ noise: 0.03, manifest: FALLBACK, updateDelay: 4000, proto: 4, ble: true, login }).start();
+  // ?demo&d2 is a Phylax D2, which can be asked to trust this computer and says yes by itself.
+  const d2 = new URLSearchParams(location.search).has("d2");
+  shared = new MockDevice({ noise: 0.03, manifest: FALLBACK, updateDelay: 4000, proto: 5, ble: true, login, board: d2 ? "phylax_d2" : "pico2_w" }).start();
+  shared.trust.autoPress = 4000;
   return shared;
 }
 
