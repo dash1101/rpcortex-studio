@@ -4,6 +4,8 @@
 
 ### New
 
+- **Encrypted backups of the whole device.** *Back up this device* on the Device tab, or `rpc backup <name>.rpcbackup`: files, settings and the list of packages in one file behind a password. Putting it back shows first what would change, takes all of it or parts, and the device applies it whole or not at all (firmware with link protocol 5). Messages and their keys, passwords, saved Wi-Fi and SSH keys are never in it.
+- **Trusted computers, for the Phylax D2.** `rpc trust pair` or *Trust this computer* pairs this computer on the device; the Device tab can then ask to use the radios for a while, which the device's owner allows with a press. There is no radio driver yet, so nothing is sent.
 - **The board's clock is put right on connect.** Firmware from 2026-12-15 says its clock in HELLO (`time=`); when it is more than a minute from the computer's, `rpc`, the desktop app and the browser tool set it (UTC, with `date set`) before anything else. A board without Wi-Fi has no other way to learn the time. Firmware that does not say is left alone, and an account that may not set the clock just keeps the old time.
 - **The `phylax_d2` board is known.** Studio picks the ARMv8-M builds of packages for it, shows it as Phylax D2, checks that an image is for its chip, and its image planner has the board's three features of its own (`phylaxui`, `maps`, `messages`). The other boards never list those. No release has an image for this board, and none of this has run on one.
 - **Bluetooth input (`btinput`) in the image planner**: game controllers and keyboards, standard on the Pico 2 W only. The add-on drivers are no longer offered for the Phylax D2, whose pins are not theirs.
@@ -37,6 +39,7 @@
 
 ### Fixed
 
+- The plain `.zip` backups (`rpc backup`, and the Image tab before it writes an image) no longer hold messages and their unencrypted keys.
 - The browser and desktop pages recognise a Pico 2 or Pico 2 W `.uf2` again. Since the A/B firmware those files are absolute from end to end and start with a partition table, so the page could not tell which chip they were for (`rpc flash` already could).
 - Listing serial ports no longer fails while another board is half way through leaving the bus. With a Pico and a Pico 2 going through BOOTSEL beside it, an ESP32-S3's `rpc flash` stopped with a TypeError from pyserial; after the retries, the list is now read one port at a time and a port that is coming or going is left out.
 - **A slow DNS lookup no longer ends a bridged fetch.** Before fetching for a board, `rpc` looks the server's name up, to refuse the computer itself and (for `rpc bridge`) its network. That lookup ran on the thread that tells the board the computer is still working, so a resolver slower than the board's 10 seconds read as the computer having gone away: "the computer did not answer for 10 s", seen on a Pico 2 fetching `latest.json`. The check now runs with the fetch, and the board hears from the computer every two seconds throughout.

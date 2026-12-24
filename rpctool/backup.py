@@ -13,6 +13,11 @@ key. Reading the accounts and the keys needs sudo, which AUTH gives. They are
 kept apart from the files, under system/, so a restore writes them only when
 asked to, after saying what they replace.
 
+This kind of backup is NOT encrypted. The messages of a Phylax D2, which hold its
+private message keys, are therefore never in it, and SSH keys and the backup
+package's copies of the account file only with --with-system. `rpc backup
+name.rpcbackup` makes the encrypted kind (devbackup.py).
+
 A backup is a directory or a .zip with the same layout:
 
     rpc-backup.json         what was backed up, from which device, with digests
@@ -29,6 +34,7 @@ import time
 import zipfile
 
 from .errors import DeviceGone, LinkError, RpcError
+from .devbackup import left_out
 from .link import _b64
 from .pkg import install_bytes
 
@@ -58,9 +64,28 @@ def not_included(with_packages=False, with_system=False):
                     "--with-system"))
     if not with_packages:
         out.append(("the installed packages", "--with-packages"))
+    out.append(("messages and their keys, which are not encrypted on the device yet", None))
+    if not with_system:
+        out.append(("SSH keys and who may log in with one", "--with-system"))
     out.append(("/tmp, emptied at every start, and /sd, a card", None))
     out.append(("the firmware itself ('rpc flash' puts it back)", None))
     return out
+
+
+def _stays(path, with_system):
+    """Left out on purpose, so not a failure and not in `skipped`."""
+    why = left_out(path)
+    return why == "messages" or (why is not None and not with_system)
+
+
+def _walk(dev, top, with_system):
+    ents = dev.ls(top)
+    yield top, ents
+    for e in ents:
+        p = posixpath.join(top, e.name)
+        if e.is_dir and not _stays(p, with_system):
+            for x in _walk(dev, p, with_system):
+                yield x
 
 
 def system_restore_notice(paths):
@@ -210,8 +235,12 @@ def backup(dev, dest, with_packages=False, log=None, warn=None, progress=None,
                                       "sha256": hashlib.sha256(data).hexdigest()})
 
         def fetch(path, size):
+            """The bytes, None where it could not be read, False where it stays out."""
+            if not path.startswith("/os/") and _stays(path, with_system):
+                return False
             try:
-                return dev.get(path, progress(path, size) if progress else None)
+                data = dev.get(path, progress(path, size) if progress else None)
+                return False if data[:6] == b"PXTALK" else data
             except LinkError as e:
                 if e.code in ("perm", "nofile", "io", "toolong"):
                     warn("skipped {}: {}".format(path, e))
@@ -222,6 +251,8 @@ def backup(dev, dest, with_packages=False, log=None, warn=None, progress=None,
             path = "/" + e.name
             if not e.is_dir:
                 data = fetch(path, e.size)
+                if data is False:
+                    continue
                 if data is None:
                     skipped += 1
                     continue
@@ -230,7 +261,7 @@ def backup(dev, dest, with_packages=False, log=None, warn=None, progress=None,
                 log("  {}".format(path))
                 continue
             try:
-                for d, ents in dev.walk(path):
+                for d, ents in _walk(dev, path, with_system):
                     manifest["dirs"].append(d)
                     store.mkdir("files" + d)
                     for f in ents:
@@ -238,6 +269,8 @@ def backup(dev, dest, with_packages=False, log=None, warn=None, progress=None,
                             continue
                         fp = posixpath.join(d, f.name)
                         data = fetch(fp, f.size)
+                        if data is False:
+                            continue
                         if data is None:
                             skipped += 1
                             continue

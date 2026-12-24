@@ -24,6 +24,7 @@ import { firmwarePane } from "./updates.js";
 import { chooserFilters, usbName } from "./install.js";
 import { homePane } from "./home.js";
 import { imagePane } from "./imagepane.js";
+import { companionPane } from "./companionpane.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = new TextEncoder();
@@ -1364,6 +1365,7 @@ function renderFacts() {
   if (S.remote === "wifi") dl.append(el("dt", {}, "Connection"), el("dd", {}, `Wi-Fi, SSH to ${S.line.board.host}, host key pinned`));
   renderPrompt();
   renderPair();
+  if (S.comp) S.comp.render().catch((e) => showError("device", e));
   renderWifiPair().catch(() => {});
 }
 
@@ -1875,6 +1877,7 @@ async function start() {
     invoke: () => (tauriPresent() ? window.__TAURI__.core.invoke : null),
     writeImage: (u, ol) => S.fw.writeImage(u, ol),
   }));
+  S.comp = companionPane(Object.assign({}, ctx, { saveFileWait }));
   S.home = homePane(Object.assign({}, ctx, {
     showPane, runInTerminal, changeAccount,
     toastError: (e) => toast(explain(e), true),

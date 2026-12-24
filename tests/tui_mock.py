@@ -68,8 +68,8 @@ class TuiMock(MockDevice):
         cwd = self.cwd.replace("%", "%25").replace(" ", "%20")
         arch = "armv6m" if self.board in ("pico", "pico_w") else "armv8m"
         self.frame("HELLO proto={} os={} build={} board={} arch={} user={} cwd={} chunk=768 "
-                   "exec_max=32768".format(self.proto, self.os_version, self.build, self.board,
-                                           arch, self.user, cwd))
+                   "exec_max=32768{}".format(self.proto, self.os_version, self.build, self.board,
+                                             arch, self.user, cwd, self.hello5()))
 
     def c_ver(self, a):
         chip = "armv8m" if self.board.startswith("pico2") else "armv6m"

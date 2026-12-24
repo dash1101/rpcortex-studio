@@ -297,6 +297,21 @@
       <section class="box"><h2 class="lg">output</h2>
         <pre class="out" id="device-out"></pre>
       </section>
+      <section class="box" id="backup-block" hidden><h2 class="lg">backup</h2>
+        <p>One encrypted file with the device's files, its settings and the names of its packages. It goes back onto this device or another one, all of it or the parts you choose.</p>
+        <div class="row">
+          <button class="primary" id="bk-make">Back up this device</button>
+          <button id="bk-choose">Restore a backup</button>
+          <input type="file" id="bk-file" accept=".rpcbackup" hidden>
+        </div>
+        <p class="hint" id="bk-state" aria-live="polite"></p>
+        <div id="bk-plan" hidden></div>
+        <h3 class="sub-h">Never in it</h3>
+        <ul class="bk-left" id="bk-left"></ul>
+      </section>
+      <section class="box" id="trust-block" hidden><h2 class="lg">this computer</h2>
+        <div id="trust-body" aria-live="polite"></div>
+      </section>
       <section class="box" id="ble-pair-block" hidden><h2 class="lg">bluetooth</h2>
         <p class="hint" id="ble-pair-status">Pair this browser to reach this board without a cable. Pairing proves your password to the board over this cable; the key it hands back stays in this browser and cannot be read out of it, and nothing secret ever goes over the air.</p>
         <div class="row">
@@ -357,7 +372,7 @@
           <div class="row"><button id="img-copy" disabled>Copy the command</button></div>
         </section>
         <section class="box way"><h2 class="lg">back up</h2>
-          <p class="hint">The board's files, its packages and its settings (the accounts, the device key, saved Wi-Fi networks; sudo asks for the password) in one .zip, read back and checked against every file's SHA-256 before it is saved. <code>rpc restore</code> puts it back.</p>
+          <p class="hint">The board's files, its packages and its settings (the accounts, the device key, saved Wi-Fi networks; sudo asks for the password) in one .zip, read back and checked against every file's SHA-256 before it is saved. The file is not encrypted: keep it as safe as the board. Messages and their keys are never in it. <code>rpc restore</code> puts it back.</p>
           <p class="hint" id="img-backup-state"></p>
           <div class="row"><button class="primary" id="img-backup">Back up</button></div>
         </section>

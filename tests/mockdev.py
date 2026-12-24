@@ -26,6 +26,8 @@ rather than from memory:
     middle of the command, at the prompt or in an EXEC, and read the host's
     answer one acknowledged chunk at a time. The input door drops stray 0x1E
     lines at the prompt. Without netless, BRIDGE answers ERR nobridge.
+  * a restore that is staged, checked and taken over at the next start, and trusted
+    computers (protocol 5; board="phylax_d2" for the second): mocktrust.py.
 
 Output can end lines with CRLF, as the SDK's console does, and background
 lines can be dropped between frames, as services do.
@@ -43,6 +45,8 @@ import posixpath
 import random
 import threading
 import time
+
+from mocktrust import Restage, Trust
 
 RS = b"\x1e"
 LINE_MAX = 1100
@@ -307,6 +311,10 @@ class MockDevice(object):
         self.feature_cancels = 0
         self.fs = MockFS(capacity)
         self._seed_files()
+        # protocol 5
+        self.device_id = "a1b2c3d4e5f60718"
+        self.restage = Restage(self)
+        self.trust = Trust()
 
         # faults
         self.corrupt_put = False      # the device hashes what it got, after a bit flip
@@ -685,6 +693,13 @@ class MockDevice(object):
                 and (p in ("/os/users.cfg", "/os/users.bak", "/os/device.key")
                      or p == "/os/ssh" or p.startswith("/os/ssh/")))
 
+    def private(self, p):
+        """What the device gives to nobody, sudo or not (os/core/protect.cpp, protect_private):
+        the computers it trusts and, on a Phylax D2, the messages with their keys."""
+        parts = p.lower().strip("/").split("/")
+        return self.proto >= 5 and (parts[:2] == ["os", "trust.cfg"] or
+                                    (self.board == "phylax_d2" and "messages" in parts))
+
     def sudo_auth(self, what="use sudo"):
         if self.elevated or self.grace:
             return True
@@ -729,11 +744,15 @@ class MockDevice(object):
             self.elevated = was
 
     def may_read(self, p):
+        if self.private(p):
+            return False
         if self.user == "root":
             return True
         return not (p in ("/os/users.cfg", "/os/device.key") or p.startswith("/home/root"))
 
     def may_change(self, p):
+        if self.private(p):
+            return False
         if self.user == "root":
             return not self.needs_sudo(p)
         return p.startswith("/home/{}/".format(self.user)) or p.startswith("/tmp/")
@@ -1142,6 +1161,10 @@ class MockDevice(object):
         self.out("Usage: pkg install|list ...\n")
         return 1
 
+    def c__pkgs(self, a):
+        self.out("PKGS_BEGIN\nOS:v2.01-beta:{}\n{}PKGS_END\n".format(
+            self.board, "".join("PKG:{}:{}\n".format(k, self.installed[k]) for k in sorted(self.installed))))
+
     def pkg_install_bridged(self, name):
         """pkgfetch.cpp: the index, then the package, both through the bridge,
         and the package's digest checked against the index."""
@@ -1271,8 +1294,8 @@ class MockDevice(object):
         bridge = " bridge={}".format(1 if self.netless else 0) if self.proto >= 3 else ""
         clock = "" if self.clock is None else " time={}".format(int(self.clock))
         self.frame("HELLO proto={} os=v2.01-beta build=554 board={} {}user={} cwd={} chunk={} "
-                   "exec_max={}{}{}".format(self.proto, self.board, arch, self.user, cwd, CHUNK,
-                                            EXEC_MAX, bridge, clock))
+                   "exec_max={}{}{}{}".format(self.proto, self.board, arch, self.user, cwd, CHUNK,
+                                              EXEC_MAX, bridge, clock, self.hello5()))
 
     def c_link(self, a):
         if self.in_link:
@@ -1317,6 +1340,10 @@ class MockDevice(object):
                     self.l_auth(rest)
                 elif verb == "BRIDGE" and self.proto >= 3:
                     self.l_bridge(rest)
+                elif verb == "RESTORE" and self.proto >= 5:
+                    self.l_restore(rest)
+                elif verb in ("TRUST", "RADIO") and self.proto >= 5:
+                    self.l_trust(verb, rest)
                 elif verb == "D" and self.put_window:
                     pass                  # a line sent ahead before a PUT failed
                 elif verb == "BYE":
@@ -1330,6 +1357,7 @@ class MockDevice(object):
                     break
         finally:
             self.in_link = False
+            self.link_ended()
         self.frame("BYE")          # the firmware says so however link mode ends
         self.emit("Left link mode.\n")
         return 0
@@ -1394,6 +1422,29 @@ class MockDevice(object):
             return self.err("auth", "wrong password")
         self.grace = True
         self.frame("OK grace=300")
+
+    # --- protocol 5: RESTORE, TRUST and RADIO (mocktrust.py has the rules) -----------------
+
+    def hello5(self):
+        return "" if self.proto < 5 else " id={} restore=1 trust={}".format(
+            self.device_id, 1 if self.board == "phylax_d2" else 0)
+
+    def link_ended(self):
+        if self.proto >= 5:
+            self.restage.drop()
+            self.trust.link_down()
+
+    def l_restore(self, rest):
+        if self.user not in self.admins:
+            return self.err("perm", "only an admin may restore")
+        if not self.grace:
+            return self.err("sudo", "a restore needs sudo: send AUTH first")
+        self.restage.request(self, rest)
+
+    def l_trust(self, verb, rest):
+        if self.board != "phylax_d2":
+            return self.err("unsupported", "this device keeps no trusted computers")
+        self.trust.request(self, verb, rest)
 
     def l_put(self, rest):
         parts = rest.split(" ", 2)

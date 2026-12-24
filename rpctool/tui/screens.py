@@ -239,13 +239,17 @@ class DeviceScreen(Screen):
         board = app.hello.get("board", "device")
         name = "rpc-backup-{}-{}.zip".format(board, datetime.date.today().isoformat())
         text = ("Everything a person put on the device: /home, /etc, /usb and the rest. "
-                "The system files need sudo to read.")
+                "The system files need sudo to read. This copy is not encrypted: "
+                "rpc backup <name>.rpcbackup makes one that is.")
 
         def done(path, toggles):
             if not path:
                 return
             pk, sysf = toggles
             path = os.path.join(app.cwd or os.getcwd(), os.path.expanduser(path))
+            if path.lower().endswith(".rpcbackup"):      # it would be a plain folder of that name
+                app.say("An encrypted backup is made with: rpc backup <name>.rpcbackup", "err")
+                return
             self._backup(path, pk, sysf)
         app.open(Form("back up", text, "Save to (a folder, or a name ending .zip):", name,
                       [("the installed packages", False),

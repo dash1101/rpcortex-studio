@@ -360,6 +360,7 @@ export function imagePane(ctx) {
         ? `Saved ${file} (${b.count} files, ${human(b.data.length)}) to ${where}; read back, every file matches its SHA-256.`
         : `Downloaded ${file} (${b.count} files, ${human(b.data.length)}); read back, every file matches its SHA-256. A browser does not say where it put a download: check it is in the downloads folder before going on.`;
       I.backup = { line: ctx.line(), board: link.hello.board, data: b.data, manifest: b.manifest, name: file, said };
+      if (b.left.length) log.textContent += `Left out, since this file is not encrypted: messages and their keys (${b.left.join(", ")}).\n`;
       log.textContent += said + `\nrpc restore ${file} puts it back.\n`;
       ctx.toast(`Backed up ${b.count} files.`);
     } finally {
