@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from support import connect, run_cli  # noqa: E402
@@ -100,6 +101,65 @@ class TestTrust(unittest.TestCase):
         for p in ("/os/trust.cfg", "/home/root/messages/base.a"):
             self.assertEqual(self.code(self.c.get, p), "perm")
             self.assertEqual(self.code(self.c.put, b"mine", p), "perm")
+
+    def lock(self, on=True):
+        self.d.trust.locked, self.d.trust.outside = True, on
+
+    def test_unlock(self):
+        self.pair()
+        self.assertFalse(trust.unlock(self.c, self.fail))
+        self.lock()
+        self.assertEqual(self.code(trust.unlock, self.c, lambda left: "2468"), "trust")   # paired just now
+        self.c.link.bye()
+        self.c = connect(self.d, sudo_password="rootpw")
+        del self.d.requests[:]
+        self.assertTrue(trust.unlock(self.c, lambda left: "2468"))
+        self.assertEqual([r.split(" ")[0] for r in self.d.requests if r.split(" ")[0] in ("TRUST", "AUTH", "UNLOCK")],
+                         ["UNLOCK", "TRUST", "TRUST", "AUTH", "UNLOCK"])
+        self.assertEqual((self.d.trust.locked, self.d.trust.seen), (False, ["Laptop"]))
+        for root, _, files in os.walk(self.tmp):
+            for f in files:
+                with open(os.path.join(root, f)) as h:
+                    self.assertNotIn("2468", h.read())
+
+    def test_unlock_refused(self):
+        self.lock()
+        with self.assertRaises(RpcError):                    # never paired: no code is asked for
+            trust.unlock(self.c, self.fail)
+        self.d.trust.locked = False
+        self.pair()
+        self.c.link.bye()
+        self.c = connect(self.d, sudo_password="wrong")
+        self.lock()
+        with self.assertRaises(RpcError):                    # nor without the password
+            trust.unlock(self.c, self.fail)
+        self.assertEqual(self.d.trust.left, 5)
+        self.c.sudo_password = "rootpw"
+        for _ in range(5):
+            self.assertEqual(self.code(trust.unlock, self.c, lambda left: "1111"), "auth")
+        with self.assertRaises(RpcError):
+            trust.unlock(self.c, self.fail)
+        self.lock(False)
+        self.d.trust.left = 5
+        with self.assertRaises(RpcError):
+            trust.unlock(self.c, self.fail)
+        self.assertTrue(self.d.trust.locked)
+
+    def test_unlock_the_command(self):
+        self.pair()
+        self.c.link.bye()
+        self.lock()
+        env = {"RPC_DEVICES_FILE": os.environ["RPC_DEVICES_FILE"], "RPC_PASSWORD": "rootpw"}
+        self.addCleanup(os.environ.pop, "RPC_PASSWORD", None)
+        self.assertNotEqual(run_cli(self.d, ["unlock"], env=env)[0], 0)      # no terminal: the code is not taken
+        self.assertTrue(self.d.trust.locked)
+        with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("getpass.getpass", return_value="2468"):
+            rc, out, err = run_cli(self.d, ["unlock"], env=env)
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(self.d.trust.locked)
+        self.assertNotIn("2468", out.decode() + err)
+        with self.assertRaises(SystemExit):
+            run_cli(self.d, ["unlock", "2468"], env=env)
 
     def test_other_devices_have_none(self):
         _, c = self.dev(board="pico2_w")
