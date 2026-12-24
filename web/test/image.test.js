@@ -133,6 +133,27 @@ test("backup over the link: files, packages and settings, read back", async () =
   dev.stop();
 });
 
+test("backup: no message and no message key goes into the .zip, which is not encrypted", async () => {
+  const dev = new MockDevice().start();
+  const secret = new TextEncoder().encode("PXTALK private keys and history");
+  dev.dirs.add("/home/root/messages"); dev.dirs.add("/home/root/messages/old"); dev.dirs.add("/usb"); dev.dirs.add("/usb/Messages");
+  for (const f of ["/home/root/messages/base.a", "/home/root/messages/old/x", "/usb/Messages/base.b", "/home/root/a-copy"]) dev.files.set(f, secret);
+  dev.files.set("/home/root/messages/history.txt", new TextEncoder().encode("what was said"));
+  dev.files.set("/home/root/messages.txt", new TextEncoder().encode("a note"));
+  const { link } = await enterLink(dev.stream(), { timing: FAST });
+  link.sudoPassword = () => Promise.resolve("rootpw");
+  const b = await backupBoard(link);
+  eq(b.skipped, [], "left out on purpose is not a failure");
+  eq(b.left.sort(), ["/home/root/a-copy", "/home/root/messages", "/usb/Messages"]);
+  const z = readZip(b.data);
+  const all = Object.entries(z).map(([n, v]) => n + new TextDecoder("latin1").decode(v.data || new Uint8Array())).join("\n");
+  ok(!all.includes("PXTALK") && !all.includes("what was said") && !all.toLowerCase().includes("messages/"), "nothing of them");
+  ok(z["files/home/root/messages.txt"], "a file that is only called that stays in");
+  eq((await verifyBackup(b.data)).problems, []);
+  await link.bye();
+  dev.stop();
+});
+
 test("backup: without the password for sudo it fails, and says why", async () => {
   const dev = new MockDevice().start();
   const { link } = await enterLink(dev.stream(), { timing: FAST });

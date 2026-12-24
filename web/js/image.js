@@ -11,7 +11,8 @@
 //
 // The backup is the layout of `rpc backup --with-packages --with-system` (backup.py),
 // written as a .zip, so `rpc restore` takes it: rpc-backup.json, files/<path>,
-// packages/<name>.app, system/os/<name>.
+// packages/<name>.app, system/os/<name>. It is not encrypted, so a Phylax D2's messages, which
+// hold its private message keys, are never in it (stays(), as _stays() there); `left` says so.
 
 import { LinkError, RpcError, sha256hex, stripAnsi } from "./link.js";
 
@@ -368,6 +369,11 @@ const SYSTEM_TREES = ["/os/ssh"];
 const isDir = (e) => e.type === "d" || e.type === "dir";
 const join = (d, n) => (d === "/" ? "/" + n : d + "/" + n);
 
+// Left out on purpose, so not a failure: a folder called "messages" and all in it, however
+// it is written, and a message file wherever somebody copied it to.
+const stays = (path) => path.toLowerCase().split("/").includes("messages");
+const isMessageFile = (data) => data.length >= 6 && dec.decode(data.subarray(0, 6)) === "PXTALK";
+
 function isoNow(now) {
   const d = now || new Date();
   const p = (x) => String(x).padStart(2, "0");
@@ -375,16 +381,23 @@ function isoNow(now) {
 }
 
 // The board's files, its packages and (withSystem) its system settings, as backup.py takes
-// them, in a .zip. Resolves to {data, manifest, count, bytes, skipped: [path: why]}.
+// them, in a .zip. Resolves to {data, manifest, count, bytes, skipped: [path: why], left: [path]}.
 // `onFile(path)` is told each file as it is fetched.
 export async function backupBoard(link, { withSystem = true, onFile = () => {}, now } = {}) {
   const manifest = { format: 1, created: isoNow(now), device: link.hello || {}, files: [], dirs: [], packages: [] };
   if (withSystem) manifest.system = [];
   const entries = [];
   const skipped = [];
+  const left = [];
   let bytes = 0;
   const fetch = async (path) => {
-    try { onFile(path); return await link.get(path); } catch (e) {
+    if (stays(path)) { left.push(path); return null; }
+    try {
+      onFile(path);
+      const data = await link.get(path);
+      if (isMessageFile(data)) { left.push(path); return null; }
+      return data;
+    } catch (e) {
       if (e instanceof LinkError && ["perm", "nofile", "io", "toolong", "sudo"].includes(e.code)) { skipped.push([path, e.message || e.code]); return null; }
       throw e;
     }
@@ -395,6 +408,7 @@ export async function backupBoard(link, { withSystem = true, onFile = () => {}, 
     bytes += data.length;
   };
   const walk = async (dir, each) => {
+    if (stays(dir)) { left.push(dir); return; }
     let ents;
     try { ents = await link.ls(dir); } catch (e) {
       if (e instanceof LinkError && ["perm", "nofile", "io", "sudo"].includes(e.code)) { skipped.push([dir, e.message || e.code]); return; }
@@ -452,7 +466,7 @@ export async function backupBoard(link, { withSystem = true, onFile = () => {}, 
   }
   entries.unshift({ name: MANIFEST, data: enc.encode(JSON.stringify(manifest, null, 2)) });
   const count = manifest.files.length + manifest.packages.length + (manifest.system || []).length;
-  return { data: makeZip(entries), manifest, count, bytes, skipped };
+  return { data: makeZip(entries), manifest, count, bytes, skipped, left };
 }
 
 // Read a backup back: every entry's CRC, and every file the manifest lists against its
