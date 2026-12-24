@@ -65,6 +65,10 @@ export async function installed(link) {
 }
 
 export const canRestore = (link) => link.hello.restore === "1";
+// Why not: firmware from before protocol 5, or a board whose firmware has no room for it.
+export const whyNoRestore = (link) => Number(link.hello.proto || 1) < 5
+  ? "This device's firmware cannot take a backup back safely. Update it first."
+  : "This board's firmware has no room to take a backup back. A Pico 2 or a Phylax D2 can.";
 
 // Everything a backup holds. A file that cannot be read stops it.
 export async function collect(link, { onFile = () => {}, now = Date.now() } = {}) {
@@ -196,7 +200,7 @@ export async function planText(b, changes, dirs) {
 // it restarts; whatever goes wrong before that leaves it as it was. Resolves to {files, settings}, or null
 // when there was nothing to do.
 export async function apply(link, b, changes, dirs, { onStep = () => {} } = {}) {
-  if (!canRestore(link)) throw new RpcError("This device's firmware cannot take a backup back safely. Update it first. Nothing was changed.");
+  if (!canRestore(link)) throw new RpcError(whyNoRestore(link) + " Nothing was changed.");
   const { staged, text } = await planText(b, changes, dirs);
   if (!staged.length) {
     let all = true;

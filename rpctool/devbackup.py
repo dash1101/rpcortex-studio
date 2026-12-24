@@ -365,6 +365,14 @@ def can_restore(dev):
     return dev.mode == "link" and dev.hello.get("restore") == "1"
 
 
+def why_not(hello):
+    """Why this device takes no backup back: firmware from before there were any (protocol 5),
+    or a board whose firmware has no room for it."""
+    if str(hello.get("proto", "1")) in ("1", "2", "3", "4"):
+        return "this device's firmware cannot take a backup back safely: update it first"
+    return "this board's firmware has no room to take a backup back; a Pico 2 or a Phylax D2 can"
+
+
 def apply(dev, backup, p, progress=None, log=None):
     """Stage it, have the device check it, and have it taken over. Files and settings only;
     packages are installed afterwards (missing()). Returns (files, settings).
@@ -372,8 +380,7 @@ def apply(dev, backup, p, progress=None, log=None):
     Whatever goes wrong before the last request leaves the device as it was."""
     log = log or (lambda s: None)
     if not can_restore(dev):
-        raise NotSupported("this device's firmware cannot take a backup back safely: update it first. "
-                           "Nothing was changed.")
+        raise NotSupported(why_not(dev.hello) + ". Nothing was changed.")
     staged, text = plan_text(backup, p)
     if len(staged) == 0 and all(dev.is_dir(d) for d in p.dirs):
         return 0, 0

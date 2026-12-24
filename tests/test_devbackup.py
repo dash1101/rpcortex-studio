@@ -365,6 +365,19 @@ class TestRestore(Case):
         with self.assertRaises(NotSupported) as e:
             db.apply(c, b, db.plan(c, b))
         self.assertIn("Nothing was changed", str(e.exception))
+        self.assertIn("update it first", str(e.exception))
+        self.assertEqual(d.fs.files["/home/root/notes.txt"], b"x")
+
+    def test_a_board_with_no_room(self):
+        d, c = self.dev(proto=5, board="pico2_w")
+        m, data = self.backup(c)
+        self.assertFalse(m.can_restore)
+        b = db.open_backup(data, PW)
+        d.fs.files["/home/root/notes.txt"] = b"x"
+        with self.assertRaises(NotSupported) as e:
+            db.apply(c, b, db.plan(c, b))
+        self.assertIn("no room", str(e.exception))
+        self.assertNotIn("update", str(e.exception), "an update does not help")
         self.assertEqual(d.fs.files["/home/root/notes.txt"], b"x")
 
     def test_an_ordinary_account_may_not(self):

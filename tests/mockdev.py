@@ -1426,8 +1426,8 @@ class MockDevice(object):
     # --- protocol 5: RESTORE, TRUST and RADIO (mocktrust.py has the rules) -----------------
 
     def hello5(self):
-        return "" if self.proto < 5 else " id={} restore=1 trust={}".format(
-            self.device_id, 1 if self.board == "phylax_d2" else 0)
+        return "" if self.proto < 5 else " id={} restore={} trust={}".format(
+            self.device_id, 1 if self.board in ("pico2", "phylax_d2") else 0, 1 if self.board == "phylax_d2" else 0)
 
     def link_ended(self):
         if self.proto >= 5:

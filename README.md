@@ -520,7 +520,8 @@ refused before anything is sent.
 networks, SSH keys, the computers a device trusts, the memory card and the firmware. Packages are listed by name and
 version, and a restore says which are missing. There is no option to take the message keys to a new device: contacts are paired again there.
 
-A restore needs firmware with link protocol 5 (`restore=1`) and sudo. Everything is sent aside and checked by the
+A restore needs a Pico 2 or a Phylax D2 with link protocol 5 (`restore=1`), and sudo; the other boards can be backed up, and
+their firmware has no room for a restore. Everything is sent aside and checked by the
 device first, then moved into place at its next start, so a cable pulled in the middle changes nothing. It can go to the
 same device or another one; `--home` puts one account's folder into another's.
 

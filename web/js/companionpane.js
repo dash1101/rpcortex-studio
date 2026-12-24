@@ -2,7 +2,7 @@
 // this computer as one it trusts and may let use its radios (trust.js). This draws them.
 import { RpcError } from "./link.js";
 import { write, PASSWORD_MIN, FILE_MAX } from "./bkfile.js";
-import { LEFT, collect, openBackup, plan, apply, canRestore } from "./devbackup.js";
+import { LEFT, collect, openBackup, plan, apply, canRestore, whyNoRestore } from "./devbackup.js";
 import { canTrust, pair, signIn, radio, RADIO_WORDS, keepTrust, forgetTrust, trustFor } from "./trust.js";
 
 export function backupFileName(board, now = new Date()) {
@@ -46,7 +46,7 @@ export function companionPane(ctx) {
     const where = await ctx.saveFileWait(data, name);
     if (!where) { say("Not saved: the Save window was closed."); return; }
     say(`Saved ${name}: ${m.files} files, ${m.settings} settings and the names of ${m.packages} packages, ${human(data.length)}, encrypted.`
-      + (canRestore(link) ? "" : " This device's firmware cannot take it back yet: update it before a restore."));
+      + (canRestore(link) ? "" : " " + whyNoRestore(link)));
   });
 
   const chooseFile = (file) => busily(async () => {
@@ -95,7 +95,7 @@ export function companionPane(ctx) {
     const go = el("button", { class: "primary", onclick: putBack }, "Put it back and restart");
     go.disabled = C.busy || !chosen().length || !canRestore(C.link);
     box.append(el("div", { class: "row" }, go, el("button", { onclick: () => { C.open = null; draw(); } }, "Cancel")));
-    if (!canRestore(C.link)) box.append(el("p", { class: "hint" }, "This device's firmware cannot take a backup back safely. Update it on the Firmware tab first."));
+    if (!canRestore(C.link)) box.append(el("p", { class: "hint" }, whyNoRestore(C.link)));
   }
   const putBack = () => busily(async () => {
     const link = await ctx.needLink(), { b, p } = C.open, list = chosen();

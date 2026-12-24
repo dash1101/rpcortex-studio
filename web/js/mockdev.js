@@ -869,7 +869,7 @@ export class MockDevice {
   hello() {
     const cwd = this.cwd.replace(/%/g, "%25").replace(/ /g, "%20");
     const bridge = (this.proto >= 3 ? ` bridge=${this.netless ? 1 : 0}` : "") + (this.proto >= 4 ? ` ble=${this.ble ? 1 : 0}` : "");
-    const five = this.proto >= 5 ? ` id=${this.deviceSerial} restore=1 trust=${this.board === "phylax_d2" ? 1 : 0}` : "";
+    const five = this.proto >= 5 ? ` id=${this.deviceSerial} restore=${/^(pico2|phylax_d2)$/.test(this.board) ? 1 : 0} trust=${this.board === "phylax_d2" ? 1 : 0}` : "";
     this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : /^esp32/.test(this.board) ? "xtensa" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}${five}${this.clock === null ? "" : ` time=${Math.floor(this.clock)}`}`);
   }
 

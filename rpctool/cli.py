@@ -920,7 +920,8 @@ def _device_backup(ctx, a):
         human(len(data))))
     _say_left(m.left)
     if not m.can_restore:
-        out("This device's firmware cannot take it back yet: update it before a restore.")
+        why = _devbackup.why_not(dev.hello)
+        out(why[0].upper() + why[1:] + ".")
     return 0
 
 
@@ -955,8 +956,7 @@ def _device_restore(ctx, a):
     if not todo:
         return 0
     if not _devbackup.can_restore(dev):
-        raise NotSupported("this device's firmware cannot take a backup back safely: update it first. "
-                           "Nothing was changed.")
+        raise NotSupported(_devbackup.why_not(dev.hello) + ". Nothing was changed.")
     if not a.yes:
         if not sys.stdin.isatty():
             err("Not asked, since nothing here can answer; --yes does it. Nothing was changed.")
