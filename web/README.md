@@ -72,7 +72,7 @@ open in one program at a time, so close any other terminal on it first.
 | Run | Run a command line through the device's shell and see its output and exit status. Stop sends Ctrl+C. |
 | Packages | What is installed against the repository, with Update all, Update, Remove and Install; each package's architecture and ABI; a `.app` file from this computer. |
 | Firmware | The device's version against the latest release, the release notes and which boards have run it, and three ways to update. |
-| Device | Firmware, board and account, memory, storage, tasks, the log, and a restart. |
+| Device | Firmware, board and account, memory, storage, tasks, the log, and a restart; an encrypted backup, and putting one back; on a Phylax D2, being a computer it trusts. |
 
 Terminal and the other tabs share one port. The terminal shows the console as
 a person sees it; Files, Run, Packages and Device use link mode
