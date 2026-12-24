@@ -118,8 +118,9 @@ export function companionPane(ctx) {
   };
   async function look() {                                   // while the tab is open and something may change
     if (!C.link || C.link !== ctx.link() || C.busy || !C.me) return;
+    const was = JSON.stringify(C.state);
     try { C.state = await radio(C.link); } catch (e) { C.state = null; }
-    drawTrust();
+    if (JSON.stringify(C.state) !== was) drawTrust();         // else a choice being made would be lost
   }
   function drawTrust() {
     const box = $("#trust-body"), link = C.link;
