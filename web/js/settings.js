@@ -54,7 +54,7 @@ export function checkPatch(patch) {
       : k === "account" ? validAccount(v)
       : (k === "reconnect" || k === "motion") ? typeof v === "boolean"
       : k === "custom_theme" ? (v === null || typeof v === "string")
-      : k === "look" ? oneOf(LOOKS, v)
+      : k === "look" ? v === null || oneOf(LOOKS, v)
       : k === "scheme" ? (v === null || v === "dark" || v === "light")
       : k === "d2_color" ? D2_COLORS.includes(v)
       : k === "custom_themes" ? !!safe(() => checkCustomThemes(v), false)

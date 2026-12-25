@@ -332,7 +332,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .pkgs td.wide { color: var(--muted); font-size: 12.5px; }
 .sub { display: block; font-size: 12px; color: var(--muted); }
 td .sub { margin-top: 1px; }
-.mono .sub { display: inline; }
+.mono .sub { display: inline; margin-left: .6ch; }
 .arrow { color: var(--ok); white-space: nowrap; }
 .state-upgrade .sub { color: var(--ok); }
 .state-elsewhere .sub, .state-unlisted .sub { color: var(--muted); }

@@ -3,7 +3,10 @@
 
     python3 tools/looks_assets.py <RPCortex checkout with os/apps/phylaxd1 and phylaxd2>
 
-  web/fonts/PhylaxD1-5x7.woff   the D1's own 5 by 7 letters (novafont_data.inc), as a font
+  web/fonts/PhylaxD1-5x7.woff   the D1's own 5 by 7 letters (novafont_data.inc), as a font. The shapes are
+                                petabyt/font's (MIT, fonts/MIT-phylaxd1-5x7.txt), but for $ & @ [ \\ ] ^ |, which are
+                                ours. On the D1 every letter is as wide as the next; here each has its own width,
+                                or an l or an i would tear a word apart.
   web/css/d2colors.css          the D2's seven themes, dark and light (phylaxd2/assets/gen_palette.py)
   web/js/icons-devices.js       the D1's drawn icons as pixels (novaicons.cpp, compiled and run here),
                                 and the D2's icon strokes (phylaxd2/assets/gen_assets.py)
@@ -39,7 +42,10 @@ def font(src, out):
     empty = TTGlyphPen(None).glyph()
     glyphs[".notdef"] = glyphs["space"] = empty
 
-    def draw(cols):
+    def draw(name, cols):
+        lit = [x for x, c in enumerate(cols) if c]
+        cols = (cols[lit[0]:lit[-1] + 1] + [0] * 5)[:5]
+        width[name] = (lit[-1] - lit[0] + 2) * px             # what is lit, and one dot to the next letter
         pen = TTGlyphPen(None)
         for y in range(8):
             x = 0
@@ -56,18 +62,19 @@ def font(src, out):
              "quoteright": (0x2019, [0, 0, 5, 3, 0]), "ellipsis": (0x2026, [64, 0, 64, 0, 64]), "multiply": (0xD7, [0x22, 0x14, 8, 0x14, 0x22])}
     for i in range(1, 95):
         n = "u%04X" % (32 + i)
-        names.append(n); cmap[32 + i] = n; glyphs[n] = draw(data[i * 5:i * 5 + 5])
+        names.append(n); cmap[32 + i] = n; glyphs[n] = draw(n, data[i * 5:i * 5 + 5])
     for n, (code, cols) in extra.items():
-        names.append(n); cmap[code] = n; glyphs[n] = draw(cols)
+        names.append(n); cmap[code] = n; glyphs[n] = draw(n, cols)
     fb = FontBuilder(8 * px, isTTF=True)
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
-    fb.setupHorizontalMetrics({n: (6 * px, getattr(glyphs[n], "xMin", 0) or 0) for n in names})
+    fb.setupHorizontalMetrics({n: (width.get(n, 4 * px), 0) for n in names})
     fb.setupHorizontalHeader(ascent=7 * px, descent=-px)
-    fb.setupNameTable({"familyName": "Phylax D1 5x7", "styleName": "Regular"})
+    fb.setupNameTable({"familyName": "Phylax D1 5x7", "styleName": "Regular", "copyright": "Shapes from petabyt/font, Copyright (c) 2020 Petabyte, MIT License",
+                       "licenseDescription": "MIT License"})
     fb.setupOS2(sTypoAscender=7 * px, sTypoDescender=-px, usWinAscent=7 * px, usWinDescent=px)
-    fb.setupPost(isFixedPitch=1)
+    fb.setupPost()
     fb.font.flavor = "woff"
     fb.save(out)
 

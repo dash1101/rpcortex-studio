@@ -24,6 +24,7 @@
   --display: "Studio Display", "Segoe UI", system-ui, sans-serif;
   --code: "Studio Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --mini-font: 700 11px/1 "Studio Display", system-ui, sans-serif;
+  --term-ansi: #3a3d47 #f87171 #4ade80 #fbbf24 #6ea6ff #d38bff #4cc9f0 #cfd3dc #8b909c #fca5a5 #86efac #fde047 #a5c8ff #e6b3ff #8be3ff #ffffff;
   --glow: none;
 }
 [data-look="rpc"][data-scheme="dark"], [data-look="phylax"][data-scheme="dark"] {
@@ -70,6 +71,7 @@
   --card: none; --card-line: var(--text); --card-fx: none; --card-shadow: none; --r: 0; --rb: 0;
   --ctl: none; --ctl-hi: #0f1c2b; --field: #03060c;
   --term-bg: #03060c; --term-fg: #d8ecff; --term-sel: #2b3d50; --glow: none;
+  --term-ansi: #3d5064 #ffb8c4 #b4f0d0 #f2e6b0 #a9ceff #dcc4ff #aeeaff #d8ecff #9db5cb #ffd5dc #d0f8e2 #faf2d2 #cbe2ff #ebdcff #d2f5ff #ffffff;
   --mini-font: 16px/1 "Studio D1", monospace; --mini-r: 0; --mini-card: none; --mini-title: var(--text); color-scheme: dark;
 }
 /* D2: its colours are css/d2colors.css */
@@ -89,7 +91,8 @@
 
 .lk .box { margin-top: 16px; padding: 18px 20px 17px; border: 1px solid var(--card-line); border-radius: var(--r); background: var(--card);
   -webkit-backdrop-filter: var(--card-fx); backdrop-filter: var(--card-fx); box-shadow: var(--card-shadow); }
-.lk .pane > .box:first-of-type, .lk .pane > .pane-error[hidden] + .box { margin-top: 6px; }
+.lk .pane > :is(.box, .grid):first-child, .lk .pane > .pane-error[hidden] + .box { margin-top: 6px; }
+.lk .pane > .grid:first-child > .box { margin-top: 0; }
 .lk .grid, .lk .ways { column-gap: 16px; }
 .lk .box:focus-within { border-color: var(--card-line); }
 .lk .box > .lg { position: static; display: block; padding: 0; margin: 0 0 12px; max-width: none; background: none; color: var(--text); font: 650 18px/1.25 var(--display); letter-spacing: -.005em; }
@@ -172,6 +175,7 @@
 .lk th { font: 500 11px/1.4 var(--code); letter-spacing: .09em; text-transform: uppercase; color: var(--legend); padding-bottom: 7px; border-bottom: 1px solid var(--line); }
 .lk td { padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
 .lk tbody tr:hover { background: var(--ctl); }
+.lk #img-table td:has(.chk), .lk #pane-image th:nth-child(5) { padding-left: 14px; }
 .lk .drop { border-radius: var(--rb); overflow: hidden; background: var(--field); }
 .lk .drop table th { padding-top: 10px; }
 .lk .drop table th:first-child, .lk .drop table td:first-child { padding-left: 14px; }
@@ -260,7 +264,7 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
 [data-look="d1"] .tabs .sep { margin: 5px 12px; height: 2px; background: repeating-linear-gradient(90deg, var(--line-hi) 0 4px, transparent 4px 10px); }
 [data-look="d1"] .box { border: 2px solid var(--text); padding: 10px 14px 14px; }
 [data-look="d1"] .box > .lg { margin: -10px -14px 12px; padding: 5px 14px 3px; border-bottom: 2px solid var(--text); }
-[data-look="d1"] .box.flush > .lg { margin: -18px 0 12px; }
+[data-look="d1"].lk .box.flush > .lg { margin: -18px 0 12px; padding: 5px 20px 3px; }
 [data-look="d1"] .box > .lg-r { margin: 0; padding: 0; border: 0; top: 5px; right: 14px; }
 [data-look="d1"] :is(#main, dialog, .port-picker) button { border-width: 2px; border-color: var(--text); padding: 4px 10px 2px; transition: none; }
 /* what the main thing to do is: the D1's slanted key at the foot of its screen */
@@ -273,6 +277,10 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
 [data-look="d1"] #main button:active:not(:disabled):not(.primary):not(.look) { background: var(--text); color: var(--bg); }
 [data-look="d1"] #main :is(.link, .link-btn, .lnk, .crumbs button, .history button, button.name) { border: 0; padding: 0 2px; }
 [data-look="d1"] #main :is(.link-btn, .lnk, .crumbs button) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+[data-look="d1"] :is(#main, dialog) :is(button.small, .acts button).primary { clip-path: none; padding: 2px 6px 0; }
+[data-look="d1"] .rc { border-radius: 0; }
+[data-look="d1"] :is(dialog, .port-picker, .ctx, .toast) { border: 2px solid var(--text); background: var(--bg); }
+[data-look="d1"] .grp .gt::first-letter { text-transform: uppercase; }
 [data-look="d1"] .inp, [data-look="d1"] input:not([type="checkbox"]):not([type="file"]), [data-look="d1"] select { border-width: 2px; }
 [data-look="d1"] .drop, [data-look="d1"] .out, [data-look="d1"] .term { border-width: 2px; border-color: var(--line-hi); }
 [data-look="d1"] :is(th, .grp .gt) { font: 16px/18px var(--display); letter-spacing: 0; text-transform: none; }
@@ -305,6 +313,9 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
 [data-look="d2"] #top .brand { font: 650 16px/1 var(--body); color: var(--strong); }
 [data-look="d2"] body[data-mode="link"] .chip { color: var(--ok); }
 [data-look="d2"] body[data-mode="link"] .chip::before { background: var(--ok); }
+/* by day, green and red words on the gray of a button need a shade more */
+html[data-look="d2"][data-scheme="light"] body[data-mode="link"] .chip { color: color-mix(in srgb, var(--ok) 82%, #000); }
+html[data-look="d2"][data-scheme="light"] :is(#main, dialog) button.danger:not(:hover) { color: color-mix(in srgb, var(--down) 82%, #000); }
 [data-look="d2"] #shell { grid-template-columns: 104px minmax(0, 1fr); }
 [data-look="d2"] #nav { padding: 10px 0; background: color-mix(in srgb, var(--bar-bg) 60%, transparent); border-right-color: var(--rule); }
 [data-look="d2"] .tabs { gap: 4px; }
@@ -318,16 +329,19 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
 [data-look="d2"] :is([data-pane="device"], [data-tool="device"]) { --a: var(--hue-rose-a) !important; --b: var(--hue-rose-b) !important; }
 [data-look="d2"] :is([data-pane="image"], [data-tool="image"]) { --a: var(--hue-amber-a) !important; --b: var(--hue-amber-b) !important; }
 [data-look="d2"] .tabs button { flex-direction: column; gap: 4px; padding: 5px 0 4px; background: none !important; }
-[data-look="d2"] .tabs .sq { width: 42px; height: 42px; border-radius: 13px; background: linear-gradient(145deg, var(--a), var(--b)) !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
-  opacity: .5; transform: scale(.88); transition: transform var(--dur-base) var(--spring), opacity var(--dur-base); }
+[data-look="d2"] .tabs .sq { width: 42px; height: 42px; border-radius: 13px; --quiet: 52%; background: linear-gradient(145deg, color-mix(in srgb, var(--a) var(--quiet), #15181f), color-mix(in srgb, var(--b) var(--quiet), #15181f)) !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+  transform: scale(.88); transition: transform var(--dur-base) var(--spring); }
+/* The quiet ones have their colour turned down, not faded: a faded tile takes its white sign with it. */
+[data-look="d2"][data-scheme="light"] .tabs .sq { --quiet: 72%; }
 [data-look="d2"] .tabs svg { width: 25px; height: 25px; stroke: #fff !important; stroke-width: 2; }
 [data-look="d2"] .tabs .nm { font-size: 12px; font-weight: 600; }
-[data-look="d2"] .tabs button:hover .sq { opacity: .85; transform: scale(.95); }
-[data-look="d2"] .tabs button[aria-selected="true"] .sq { opacity: 1; transform: scale(1.06); }
+[data-look="d2"] .tabs button:hover .sq { --quiet: 80%; transform: scale(.95); }
+[data-look="d2"] .tabs button[aria-selected="true"] .sq { --quiet: 100%; transform: scale(1.06); }
 [data-look="d2"] .tabs button[aria-selected="true"] .nm { color: var(--strong); }
 [data-look="d2"] .tabs .st { left: calc(50% + 14px); right: auto; top: 6px; margin: 0; width: 11px; height: 11px; border: 2px solid var(--bg); box-sizing: border-box; }
 [data-look="d2"] .tabs .sep { margin: 4px 26px; }
 [data-look="d2"] .box > .lg { font: 500 12px/1.4 var(--code); letter-spacing: .08em; text-transform: uppercase; color: var(--legend); }
+[data-look="d2"] #ed-title { text-transform: none; letter-spacing: 0; font-size: 13px; }      /* a file's name, as it is written */
 [data-look="d2"] .box > .lg-r { text-transform: none; letter-spacing: 0; }
 [data-look="d2"] .sub-h { font: 600 15px/1.3 var(--body); color: var(--strong); }
 [data-look="d2"] .home-board { font: 700 28px/1.15 var(--display); color: var(--strong); }

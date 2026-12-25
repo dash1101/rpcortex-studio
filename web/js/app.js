@@ -674,8 +674,10 @@ const choiceLabel = (v) => (v === "auto" ? "auto" : v.startsWith("c:") ? v.slice
 function applyLook() {
   const saved = S.kept ? S.kept.settings.theme : null;
   const t = pickTheme({ saved, launch: S.launchTheme, systemDark: systemDark() });
-  drawTheme(t, S.kept ? activeCustom(S.kept.settings, S.launchTheme) : null);
-  const l = drawLook(S.kept ? S.kept.settings : {}, { launch: S.launchTheme, systemDark: systemDark(), tuiTheme: t });
+  const l = drawLook(S.kept ? S.kept.settings : {}, { launch: S.launchTheme, systemDark: systemDark() });
+  // The themes are the TUI look's: the others have colours of their own.
+  if (l.look === "tui") drawTheme(t, S.kept ? activeCustom(S.kept.settings, S.launchTheme) : null);
+  else drawTheme("tui", null);
   useIcons(l.look);
   document.documentElement.dataset.motion = S.kept && S.kept.settings.motion === false ? "off" : "on";
   const chosen = themeChoice();
@@ -703,11 +705,13 @@ async function saveSettings(patch, what) {
 
 // Choose by dropdown value. A custom theme is kept with the built-in it was copied from
 // as `theme`, so the terminal program and Orbit, which draw `theme`, draw that one.
+// The look is written too: "follow the system" leaves no theme behind, and without a look that
+// would read as never having chosen anything.
 function chooseTheme(v) {
   S.launchTheme = null;        // a choice made here is the one from now on
   const all = (S.kept && S.kept.settings.custom_themes) || {};
-  if (v.startsWith("c:") && all[v.slice(2)]) return saveSettings({ theme: all[v.slice(2)].base, custom_theme: v.slice(2) }, "theme · " + v.slice(2));
-  return saveSettings({ theme: v === "auto" ? null : v, custom_theme: null }, "theme · " + choiceLabel(v));
+  if (v.startsWith("c:") && all[v.slice(2)]) return saveSettings({ look: "tui", theme: all[v.slice(2)].base, custom_theme: v.slice(2) }, "theme · " + v.slice(2));
+  return saveSettings({ look: "tui", theme: v === "auto" ? null : v, custom_theme: null }, "theme · " + choiceLabel(v));
 }
 
 const choices = () => ["auto", ...THEMES, ...Object.keys((S.kept && S.kept.settings.custom_themes) || {}).map((n) => "c:" + n)];
@@ -827,7 +831,7 @@ function editTheme(start, existing) {
       if (existing) delete all[existing];
       all[name] = { base, colors: Object.fromEntries(ROLES.map((r) => [r, colours[r].toLowerCase()])) };
       S.launchTheme = null;
-      await saveSettings({ custom_themes: all, custom_theme: name, theme: base }, `theme · ${name}`);
+      await saveSettings({ look: "tui", custom_themes: all, custom_theme: name, theme: base }, `theme · ${name}`);
       end(name);
     };
     form.addEventListener("submit", submit);
@@ -916,7 +920,7 @@ function renderSettings() {
     if (S.kept.dataDir) row("Wi-Fi key and paired boards", S.kept.dataDir);
     row("Bluetooth pairings, last board, Run history", "the app's own web storage");
     $("#set-shared").textContent = "The settings file is shared with the terminal program (rpc tui) and with Orbit: RPCortex Studio's settings in Orbit change it too, and a change made there reaches this window within a few seconds." +
-      (S.launchTheme ? ` Opened in Orbit's theme (${THEME_NAMES[S.launchTheme]}); choosing one here keeps that one instead.` : "");
+      (S.launchTheme && chosenLook(k, S.launchTheme) === "tui" ? ` Opened in Orbit's theme (${THEME_NAMES[S.launchTheme]}); choosing one here keeps that one instead.` : "");
   } else {
     row("Settings, Bluetooth pairings, last board, Run history", "this browser's own storage, for this page");
     $("#set-shared").textContent = "Nothing leaves this browser. RPC Studio for the desktop keeps its settings in a file it shares with Orbit and the terminal program.";

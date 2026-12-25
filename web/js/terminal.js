@@ -29,12 +29,24 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+// The sixteen colours a program on the board asks for by number, in the look's own shades
+// (--term-ansi in css/looks.css); the TUI look names none and keeps xterm's.
+const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+export function ansi(list) {
+  const c = String(list || "").trim().split(/\s+/);
+  if (c.length !== 16) return {};
+  return Object.fromEntries(c.map((v, i) => [i < 8 ? ANSI[i] : "bright" + ANSI[i - 8][0].toUpperCase() + ANSI[i - 8].slice(1), v]));
+}
+
 function theme() {
   return {
+    ...ansi(cssVar("--term-ansi")),
     background: cssVar("--term-bg"), foreground: cssVar("--term-fg"),
     cursor: cssVar("--accent"), selectionBackground: cssVar("--term-sel"),
   };
 }
+
+const fontReady = async () => { try { await document.fonts.load("14px " + cssVar("--mono")); } catch (e) { /* the next in the list, then */ } };
 
 // vendor/xterm/<file> first, the CDN second: one is the other's copy, checked
 // against the same hash, so whichever arrives is the same bytes.
@@ -49,6 +61,7 @@ async function xterm(container, onKeys) {
   try { await loadEither("script", XTERM.fit); } catch (e) { /* fixed size then */ }
   const T = globalThis.Terminal;
   if (!T) throw new Error("xterm.js did not define Terminal");
+  await fontReady();                              // xterm measures a letter once: it has to be the right font's
   const term = new T({
     cursorBlink: true, fontSize: 14, scrollback: 5000, theme: theme(),
     fontFamily: cssVar("--mono") || "monospace",
@@ -68,7 +81,10 @@ async function xterm(container, onKeys) {
     clear: () => term.clear(),
     focus: () => term.focus(),
     fit: refit,
-    retheme: () => { term.options.theme = theme(); },
+    retheme: () => {
+      term.options.theme = theme();
+      fontReady().then(() => { term.options.fontFamily = cssVar("--mono") || "monospace"; refit(); });
+    },
   };
 }
 
