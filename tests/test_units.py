@@ -37,6 +37,7 @@ class TestRepoRules(unittest.TestCase):
         self.assertEqual(repo.board_arch("pico2_w"), "armv8m")
         self.assertEqual(repo.board_arch("pico2"), "armv8m")
         self.assertEqual(repo.board_arch("pico_w"), "armv6m")
+        self.assertEqual(repo.board_arch("phylax_d2"), "armv8m")
         self.assertEqual(repo.board_arch("pico"), "armv6m")
         self.assertIsNone(repo.board_arch("esp32s3"))
         self.assertIsNone(repo.board_arch(None))

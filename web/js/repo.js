@@ -7,7 +7,7 @@ import { rank } from "./fatapp.js";
 
 export const REPO_DEFAULT = "https://raw.githubusercontent.com/dash1101/RPCortex-repo/main/repo-v2/index.json";
 
-const BOARD_ARCH = { pico2_w: "armv8m", pico2: "armv8m", pico_w: "armv6m", pico: "armv6m" };
+const BOARD_ARCH = { pico2_w: "armv8m", pico2: "armv8m", phylax_d2: "armv8m", pico_w: "armv6m", pico: "armv6m" };
 
 export function boardArch(board) {
   if (!board) return null;

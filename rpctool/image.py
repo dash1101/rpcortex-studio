@@ -30,10 +30,16 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
 ESP32_BOARDS = ("esp32s3",)
-ALL_BOARDS = BOARDS + ESP32_BOARDS
+# The Phylax D2: a Pico 2 W's features but the add-on drivers and Bluetooth input, and three
+# of its own (the last rows of FEATURES).
+D2_BOARDS = ("phylax_d2",)
+_PICO_SDK = BOARDS + D2_BOARDS
+ALL_BOARDS = BOARDS + ESP32_BOARDS + D2_BOARDS
 CHIP = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040",
-        "esp32s3": "ESP32-S3"}
-_RADIO = ("pico2_w", "pico_w")
+        "esp32s3": "ESP32-S3", "phylax_d2": "RP2350"}
+_RADIO = ("pico2_w", "pico_w") + D2_BOARDS
+_W2 = ("pico2_w",) + D2_BOARDS
+_RP2350 = ("pico2_w", "pico2") + D2_BOARDS
 _NET = _RADIO + ESP32_BOARDS
 
 # The firmware features, in tools/features.py's order (a feature after everything it
@@ -43,26 +49,30 @@ FEATURES = (
     ("wifi", "wifi", (), _NET, _NET, ("wi-fi", "network", "net")),
     ("bluetooth", "bt", ("wifi",), _RADIO, _RADIO, ("bt",)),
     ("blelink", "ble", ("bluetooth",), _RADIO, _RADIO, ("btlink", "studiolink")),
-    ("btclassic", "btc", ("bluetooth",), _RADIO, ("pico2_w",), ("classic", "br", "bredr")),
-    ("btaudio", "bta", ("btclassic",), _RADIO, ("pico2_w",), ("audio", "a2dp")),
+    ("btinput", "bti", ("bluetooth",), _RADIO, ("pico2_w",), ("controllers", "gamepad")),
+    ("btclassic", "btc", ("bluetooth",), _RADIO, _W2, ("classic", "br", "bredr")),
+    ("btaudio", "bta", ("btclassic",), _RADIO, _W2, ("audio", "a2dp")),
     ("ssh", "ssh", ("wifi",), _NET, _NET, ()),
-    ("tunnel", "tun", ("wifi",), _NET, ("pico2_w",), ("vpn", "udp", "pkgnet", "tailnet")),
-    ("sd", "sd", (), BOARDS, BOARDS, ("microsd", "sdcard")),
+    ("tunnel", "tun", ("wifi",), _NET, _W2, ("vpn", "udp", "pkgnet", "tailnet")),
+    ("sd", "sd", (), _PICO_SDK, _PICO_SDK, ("microsd", "sdcard")),
     ("peripherals", "periph", (), BOARDS, ("pico2_w", "pico2"), ("periph", "addons")),
-    ("tabs", "tabs", (), BOARDS + ESP32_BOARDS, ("pico2_w", "pico2", "esp32s3"), ("multiplexer",)),
-    ("drivers", "drv", (), BOARDS, (), ("driver", "display")),
+    ("tabs", "tabs", (), _PICO_SDK + ESP32_BOARDS, _RP2350 + ESP32_BOARDS, ("multiplexer",)),
+    ("drivers", "drv", (), _PICO_SDK, (), ("driver", "display")),
     ("bigslot", "big", (), ("pico_w",), (), ("big", "noupdate")),
-    ("devpkgs", "dev", (), BOARDS, (), ("dev", "dev-packages", "devpackages")),
+    ("devpkgs", "dev", (), _PICO_SDK, (), ("dev", "dev-packages", "devpackages")),
+    ("phylaxui", "ui", (), D2_BOARDS, D2_BOARDS, ("interface", "ui")),
+    ("maps", "maps", ("phylaxui",), D2_BOARDS, D2_BOARDS, ("map",)),
+    ("messages", "msg", ("phylaxui",), D2_BOARDS, D2_BOARDS, ("talk",)),
 )
 
 # Features that are packages, not firmware: `sudo features add <name>` installs one with
 # no new image. Name, package, the firmware features it runs on, the boards, system
 # (one of the OS's own packages, from the release).
 MODULES = (
-    ("scan", "hwkit", ("drivers",), BOARDS, False),
-    ("top", "top", (), BOARDS, True),
-    ("fetch", "fetch", (), BOARDS, True),
-    ("settings", "settings", (), BOARDS, True),
+    ("scan", "hwkit", ("drivers",), _PICO_SDK, False),
+    ("top", "top", (), _PICO_SDK, True),
+    ("fetch", "fetch", (), _PICO_SDK, True),
+    ("settings", "settings", (), _PICO_SDK, True),
 )
 
 ORDER = [f[0] for f in FEATURES]
@@ -95,6 +105,12 @@ def strip_ansi(text):
 def canonical(name):
     """A feature's or module's own name for any name it answers to, or None."""
     return _ALIAS.get((name or "").strip().lower())
+
+
+def for_board(board):
+    """The features to speak of on a board: all of them but the D2's own on another
+    board, which that board's own `features` never lists either."""
+    return [n for n in ORDER if board in D2_BOARDS or CAN[n] != D2_BOARDS]
 
 
 def split_names(text):
@@ -312,14 +328,15 @@ def plan(snap, with_=(), without=()):
     mrows = {r["name"]: r for r in snap.get("modules", [])}
     cur = [n for n in ORDER if n in rows and rows[n]["in"]]
     errors, warnings, modules = [], [], []
+    here = for_board(board)
 
     def names(lst, how):
         out = []
         for n in split_names(lst):
             c = canonical(n)
-            if c is None:
+            if c is None or (c in ORDER and c not in here):
                 errors.append("There is no feature called '{}'. The features are: {}.".format(
-                    n, ", ".join(ORDER)))
+                    n, ", ".join(here)))
             elif c in MODULE_NAMES:
                 m = MODULE_NAMES[c]
                 if board not in m[3]:

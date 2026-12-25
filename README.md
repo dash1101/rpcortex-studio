@@ -41,7 +41,7 @@ has one file per system (`rpcortex-studio-linux-x64`,
 `SHA256SUMS` to check it against. Nothing else to install.
 [Orbit](https://github.com/dash1101/orbit) installs and updates it for you.
 
-**With Python** (3.8 or later; one dependency, pyserial):
+**With Python** (3.8 or later; two dependencies, pyserial and cryptography):
 
 ```
 pip install git+https://github.com/dash1101/rpcortex-studio
@@ -52,7 +52,7 @@ That puts `rpc`, `rpc-tui` and `rpcortex-studio` on the PATH. On Windows,
 from a checkout:
 
 ```
-pip install pyserial
+pip install pyserial cryptography
 python3 rpc.py info          # or: python3 -m rpctool info
 ```
 
@@ -471,6 +471,7 @@ Ctrl+C.
 | `wget` | `rpc wget https://example.com/data.csv` has the device download it itself, over its own network or, on a board without one, this computer's (the bridge). |
 | `backup` | `rpc backup device.zip` copies `/home`, `/etc`, `/usb` and everything else a person put on the device into a zip (or a folder). `/os`, `/tmp` and `/sd` are left out, and the summary says so. `--with-packages` adds the installed packages. `--with-system` adds the settings and saved Wi-Fi networks, the accounts, the device key and the SSH host key, read with sudo. Keep a backup like that as safe as the device. |
 | `restore` | `rpc restore device.zip` puts it back and reinstalls any packages it holds. `--dry-run` says what it would do. System files are put back only after a question that names each one (`--yes` answers it, `--skip-system` leaves them), and then the device restarts without saving, since a plain `reboot` would write its settings back over them. |
+| `trust` | `rpc trust pair` asks a Phylax D2 to trust this computer; `rpc trust` says how it stands, `rpc trust forget` drops it here ([below](#a-computer-the-device-trusts)). |
 | `reboot` | `rpc reboot --wait` restarts the device and waits for the port to return. |
 | `log` | `rpc log` prints the device's log (`logdump`). |
 | `ps` | `rpc ps` lists its tasks. |
@@ -500,6 +501,43 @@ is checked end to end: the device compares the SHA-256 of what it wrote, and
 Paths with spaces or non-ASCII characters work as they are; quote them for
 your own shell. `rm` refuses a name containing `*`, which the device would
 treat as a wildcard.
+
+## Encrypted backups
+
+```
+rpc backup device.rpcbackup               files, settings and the list of packages, in one encrypted file
+rpc restore device.rpcbackup -n           what putting it back would change
+rpc restore device.rpcbackup              all of it, after a question
+rpc restore device.rpcbackup --parts files --only /home/root/notes
+```
+
+A name that ends in `.rpcbackup` makes this kind; the Device tab has a button for it. The password has 8 letters or more
+and is asked for (or taken from `RPC_BACKUP_PASSWORD`). It is kept nowhere: without it the file cannot be opened. The key
+comes from PBKDF2-HMAC-SHA256 and the file is sealed with AES-256-GCM, so a wrong password and a changed or cut file are
+refused before anything is sent.
+
+**Never in it:** messages and their keys (the device does not encrypt them yet), accounts and passwords, saved Wi-Fi
+networks, SSH keys, the computers a device trusts, the memory card and the firmware. Packages are listed by name and
+version, and a restore says which are missing. There is no option to take the message keys to a new device: contacts are paired again there.
+
+A restore needs a Pico 2 or a Phylax D2 with link protocol 5 (`restore=1`), and sudo; the other boards can be backed up, and
+their firmware has no room for a restore. Everything is sent aside and checked by the
+device first, then moved into place at its next start, so a cable pulled in the middle changes nothing. It can go to the
+same device or another one; `--home` puts one account's folder into another's.
+
+The older `rpc backup device.zip` and the copies `rpc image apply` makes are **not encrypted**. The first leaves
+messages and their keys out too, and with `--with-system` it holds the device's secret keys. The second is the whole
+flash, message keys included. Keep them as safe as the device.
+
+## A computer the device trusts
+
+On a Phylax D2 a computer may have the radios send only if it was paired on the device, is on the device's list, and
+was allowed for the session on both. `rpc trust pair`, or *Trust this computer* on the Device tab, shows six digits;
+the same six stand on the device, which asks. After that the Device tab can ask for 5 to 60 minutes. It ends with the
+time, the cable, the device's lock or radio switch, or Back held on the device.
+
+The device does all the checking, so Studio cannot skip any of it. **No firmware has a radio driver yet: nothing is sent.** The computer's half of the secret
+is kept in `trusted.json` beside the remembered boards, readable by its user only (the browser tool: in the browser's storage); whoever has a copy counts as this computer.
 
 ## Custom images
 

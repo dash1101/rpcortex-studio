@@ -7,6 +7,7 @@
 // pkg install <name> then send FETCH frames at the prompt or in an EXEC.
 
 import { versionCmp } from "./version.js";
+import { MockTrust } from "./mocktrust.js";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -174,6 +175,8 @@ export class MockDevice {
     this.toHost = new ByteQueue();
     this.fromHost = new ByteQueue();
     this.inLink = false;
+    this.deviceSerial = "a1b2c3d4e5f60718";     // protocol 5
+    this.trust = new MockTrust(this);
     this.requests = [];
     this.loginTyped = [];
     this.byes = 0;
@@ -866,7 +869,8 @@ export class MockDevice {
   hello() {
     const cwd = this.cwd.replace(/%/g, "%25").replace(/ /g, "%20");
     const bridge = (this.proto >= 3 ? ` bridge=${this.netless ? 1 : 0}` : "") + (this.proto >= 4 ? ` ble=${this.ble ? 1 : 0}` : "");
-    this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : /^esp32/.test(this.board) ? "xtensa" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}${this.clock === null ? "" : ` time=${Math.floor(this.clock)}`}`);
+    const five = this.proto >= 5 && /^(pico2|phylax_d2)$/.test(this.board) ? ` id=${this.deviceSerial} restore=1${this.board === "phylax_d2" ? " trust=1" : ""}` : "";       // as os/shell/link.cpp's hello
+    this.frame(`HELLO proto=${this.proto} os=${this.os} build=${this.build} board=${this.board} arch=${/^pico(_w)?$/.test(this.board) ? "armv6m" : /^esp32/.test(this.board) ? "xtensa" : "armv8m"} user=${this.user} cwd=${cwd} chunk=768 exec_max=32768${bridge}${five}${this.clock === null ? "" : ` time=${Math.floor(this.clock)}`}`);
   }
 
   async link() {
@@ -895,10 +899,15 @@ export class MockDevice {
         else { if (rest === "on" || rest === "off") this.bridgeOffered = rest === "on"; this.frame(`OK bridge=${this.bridgeOffered ? "on" : "off"} chunk=768`); }
       }
       else if (verb === "BTPAIR" && this.proto >= 4) this.lBtpair(rest);
+      else if (["RESTORE", "TRUST", "RADIO"].includes(verb) && this.proto >= 5) {
+        this.frame(await this.trust.request(verb, rest));
+        if (rest === "commit" && this.trust.applied) await this.restart();
+      }
       else if (verb === "BYE") { this.byes++; this.frame("OK"); break; }
       else this.frame("ERR badreq unknown verb " + verb);
     }
     this.inLink = false;
+    this.trust.linkDown();
     this.frame("BYE");          // the firmware says so however link mode ends
     // A grace AUTH started ends with link mode (link.cpp), so sudo typed at
     // the prompt afterwards asks again.
@@ -956,6 +965,7 @@ export class MockDevice {
     const m = /^(\d+) ([0-9a-fA-F]{64}) (.+)$/.exec(rest);
     if (!m) return this.frame("ERR badreq PUT <size> <sha256> <path>");
     const size = Number(m[1]); const p = resolve(this.cwd, m[3]);
+    if (this.isPrivate(p)) return this.frame(`ERR perm ${p} is protected for this account`);
     if (this.needsSudo(p) && !this.grace) return this.frame(`ERR sudo ${p} is part of the system: send AUTH first`);
     if (this.dirs.has(p)) return this.frame(`ERR nofile ${p} is a directory`);
     if (!this.dirs.has(dirname(p))) return this.frame(`ERR io could not open ${p} for writing`);
@@ -981,8 +991,15 @@ export class MockDevice {
     this.frame("OK sha=" + hex);
   }
 
+  // What a Phylax D2 gives to nobody, sudo or not (os/core/protect.cpp, protect_private).
+  isPrivate(p) {
+    const w = p.toLowerCase().split("/");
+    return this.proto >= 5 && (p.toLowerCase() === "/os/trust.cfg" || (this.board === "phylax_d2" && w.includes("messages")));
+  }
+
   async lGet(rest) {
     const p = resolve(this.cwd, rest);
+    if (this.isPrivate(p)) return this.frame(`ERR perm ${p} is protected for this account`);
     if (this.readNeedsSudo(p)) return this.frame(`ERR sudo ${p} needs sudo: send AUTH first`);
     if (this.dirs.has(p)) return this.frame(`ERR nofile ${p} is a directory`);
     if (!this.files.has(p)) return this.frame(`ERR nofile there is no ${p}`);
@@ -1001,6 +1018,7 @@ export class MockDevice {
 
   lLs(rest) {
     const p = resolve(this.cwd, rest || ".");
+    if (this.isPrivate(p)) return this.frame(`ERR perm ${p} is protected for this account`);
     if (!this.dirs.has(p)) return this.frame(this.files.has(p) ? `ERR nofile ${p} is not a directory` : `ERR nofile there is no ${p}`);
     const ents = this.list(p);
     for (const e of ents) this.frame(`E ${e.type} ${e.size} ${e.name}`);

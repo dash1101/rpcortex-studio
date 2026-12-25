@@ -580,3 +580,14 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 #img-build-log-box summary { cursor: pointer; color: var(--muted); }
 #img-build-log { max-height: 18rem; overflow: auto; }
 #img-built-why:empty { display: none; }
+
+/* The Device tab's backup and trusted computer (js/companionpane.js) */
+.bk-left { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+.bk-list { list-style: none; margin: 2px 0 10px; padding: 0 0 0 20px; max-height: 260px; overflow: auto; }
+.bk-list li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 2px 0; }
+.bk-list .check { align-items: baseline; }
+.bk-what { display: inline-block; min-width: 62px; color: var(--accent); }
+.bk-list .changed .bk-what { color: var(--warn); }
+.bk-list .refused .bk-what, .bk-list .refused .bk-path { color: var(--muted); }
+.bk-path { overflow-wrap: anywhere; }
+.bk-code { font-size: 32px; letter-spacing: .12em; margin: 6px 0 4px; }
