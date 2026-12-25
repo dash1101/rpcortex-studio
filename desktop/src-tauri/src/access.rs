@@ -147,7 +147,7 @@ mod tests {
 
     /// A stand-in for pkexec that records what it was given: the program and the fixed
     /// script as its arguments, the rules on its standard input, and nothing else.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn fake_pkexec(dir: &std::path::Path, status: i32) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.join("pkexec");
@@ -156,7 +156,7 @@ mod tests {
         p
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn pkexec_gets_the_fixed_script_and_the_rules_on_stdin() {
         let d = std::env::temp_dir().join(format!("rpc-studio-pkexec-{}", std::process::id()));
