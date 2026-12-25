@@ -70,7 +70,7 @@
   --card: none; --card-line: var(--text); --card-fx: none; --card-shadow: none; --r: 0; --rb: 0;
   --ctl: none; --ctl-hi: #0f1c2b; --field: #03060c;
   --term-bg: #03060c; --term-fg: #d8ecff; --term-sel: #2b3d50; --glow: none;
-  --mini-font: 8px/1 "Studio D1", monospace; color-scheme: dark;
+  --mini-font: 16px/1 "Studio D1", monospace; --mini-r: 0; --mini-card: none; --mini-title: var(--text); color-scheme: dark;
 }
 /* D2: its colours are css/d2colors.css */
 [data-look="d2"] { --r: 13px; --rb: 10px; --card: var(--raise); --card-line: var(--line); --card-fx: none; --card-shadow: none; --ctl: var(--track); --ctl-hi: var(--rule);
@@ -220,7 +220,7 @@
 .lk .mini { border-radius: 7px; }
 .lk #main .seg button { border-radius: 0; padding: 6px 13px; }
 .lk #main .seg button:first-child { border-radius: var(--rb) 0 0 var(--rb); } .lk #main .seg button:last-child { border-radius: 0 var(--rb) var(--rb) 0; }
-.lk #main .swatches button { border: 0; padding: 0; }
+.lk #main .swatches button, .lk #main .swatches button:hover:not(:disabled) { border: 0; padding: 0; background: linear-gradient(145deg, var(--hue-accent-a), var(--hue-accent-b)); }
 
 /* ================================================================ RPC and Phylax: light behind frosted glass */
 html:is([data-look="rpc"], [data-look="phylax"]) body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background:
@@ -296,7 +296,7 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
 [data-look="d1"] .mini, [data-look="d1"] #main .looks .look { border-radius: 0; }
 [data-look="d1"].mini { border-color: var(--text); } [data-look="d1"].mini :is(.m-card, .m-rail) { border-color: var(--text); }
 [data-look="d1"].mini .m-rail i { background: none; border-color: var(--text); } [data-look="d1"].mini .m-rail i.on { background: var(--text); }
-[data-look="d1"].mini b { font-weight: 400; font-size: 16px; } [data-look="d1"].mini .m-btn { transform: skewX(-20deg); margin-left: 3px; }
+[data-look="d1"].mini b { font-weight: 400; } [data-look="d1"].mini .m-btn { transform: skewX(-20deg); margin-left: 3px; }
 [data-look="d1"] #main .seg button { border-width: 2px; margin-left: -2px; }
 
 /* ================================================================ D2: cards on a soft glow, and tiles of light */
@@ -369,6 +369,9 @@ html:is([data-look="rpc"], [data-look="phylax"]) h1.lg::before { content: ""; di
   .lk .tabs .nm { font-size: 11.5px; }
   .lk .tabs .st { left: calc(50% + 11px); right: auto; top: 5px; margin: 0; }
   .lk .tabs .sep { margin: 8px 3px; width: 1px; height: auto; }
+  [data-look="d1"] .tabs button[aria-selected="true"] { width: 104px; margin: 0; }
+  [data-look="d1"] .tabs button { width: 104px; }
+  [data-look="d1"] .tabs .sep { width: 2px; height: auto; margin: 6px 3px; background: repeating-linear-gradient(var(--line-hi) 0 4px, transparent 4px 10px); }
   .lk #main { padding: 8px 14px 14px; }
   .lk .box { padding: 15px 15px 14px; }
 }

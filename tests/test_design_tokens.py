@@ -40,7 +40,7 @@ class Icons(unittest.TestCase):
 
     def test_no_other_script_draws_a_path(self):
         for f in os.listdir(os.path.join(WEB, "js")):
-            if f in ("icons.js", "mockdev.js", "demo.js") or not f.endswith(".js"):
+            if f in ("icons.js", "icons-devices.js", "mockdev.js", "demo.js") or not f.endswith(".js"):
                 continue
             self.assertNotRegex(read("js", f), r'"M\d+(\.\d+)?[ ,]\d', f + " writes out an icon path")
 
