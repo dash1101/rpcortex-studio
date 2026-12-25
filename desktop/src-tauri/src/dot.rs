@@ -83,8 +83,11 @@ impl Dot {
 /// None while it is minimized and on Wayland, which does not say where a window is.
 fn frame<R: tauri::Runtime>(w: &tauri::Window<R>) -> Option<Rect> {
     #[cfg(target_os = "linux")]
-    if gdk::Display::default().is_none_or(|d| !d.backend().is_x11()) {
-        return None;
+    {
+        use glib::prelude::ObjectExt;
+        if gdk::Display::default().is_none_or(|d| d.type_().name() != "GdkX11Display") {
+            return None;
+        }
     }
     if w.is_minimized().unwrap_or(true) {
         return None;
