@@ -44,7 +44,7 @@ export function drawLook(settings, { launch = null, systemDark = true } = {}, ro
 export function lookCard(el, look, s, systemDark) {
   const bar = (c) => el("i", { class: c });
   return [
-    el("span", { class: "mini", "aria-hidden": "true", "data-look": look, "data-scheme": s.scheme || (systemDark ? "dark" : "light"), "data-d2": s.d2_color || "red", "data-theme": s.theme || "tui" },
+    el("span", { class: "mini", "aria-hidden": "true", "data-look": look, "data-scheme": s.scheme || (systemDark ? "dark" : "light"), "data-d2": s.d2_color || "red", "data-theme": s.theme || (systemDark ? "tui" : "paper") },
       el("span", { class: "m-rail" }, bar("on"), bar(""), bar("")),
       el("span", { class: "m-page" }, el("b", {}, look === "tui" ? "home" : "Home"), el("span", { class: "m-card" }, bar("a"), bar("b")), el("span", { class: "m-btn" }))),
     el("span", { class: "look-name" }, LOOKS[look].name),
