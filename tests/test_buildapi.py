@@ -168,7 +168,7 @@ class TheGate(unittest.TestCase):
             g.check(h)
         self.assertEqual(c.exception.status, 401)
         with self.assertRaises(buildapi.Refused):
-            g.check(dict(h, **{"X-RPC-Token": g.token[:-1] + "x"}))
+            g.check(dict(h, **{"X-RPC-Token": g.token[:-1] + ("x" if g.token[-1] != "x" else "y")}))
         g.check(dict(h, **{"X-RPC-Token": g.token}))
         with self.assertRaises(buildapi.Refused):
             g.check({"Host": "192.168.1.5:8765", "Origin": "http://evil.example", "X-RPC-Token": g.token})
