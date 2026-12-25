@@ -221,6 +221,7 @@ class Trust(object):
         self.now = time.monotonic
         self.refused, self.refused_at, self.no = 0, 0, 0
         self.why, self.until, self.sends = "off", 0, 0
+        self.code, self.locked, self.outside, self.left, self.seen = "2468", False, False, 5, []
         self.link_down()
 
     # the session
@@ -230,6 +231,7 @@ class Trust(object):
         if getattr(self, "pair", None) == "yes" and self.new:
             self.remove(self.new["id"])
         self.who, self.tries, self.challenge, self.ask, self.pair, self.new = None, 0, None, None, None, None
+        self.new_here, self.auths = False, None
 
     def end(self, why):
         if getattr(self, "ask", None) and self.ask["what"] == "radio":
@@ -299,6 +301,10 @@ class Trust(object):
         self.tick()
         w = rest.split(" ") if rest else []
         try:
+            if verb == "UNLOCK":
+                return self.unlock(dev, rest)
+            if self.locked and rest not in ("", "poll") and not (self.outside and w[0] in ("hello", "prove")):
+                raise Refused("locked", "the device is locked")
             if verb == "TRUST":
                 return self.trust(dev, w)
             return self.radio(dev, w)
@@ -306,6 +312,31 @@ class Trust(object):
             return dev.err(e.code, e.msg)
         except (binascii.Error, ValueError, IndexError):
             return dev.err("badreq", verb + " what?")
+
+    def unlock(self, dev, rest):
+        """os/shell/companion.cpp, unlock_request: an AUTH is good for one of these."""
+        if not rest:
+            return dev.frame("OK on={} locked={} left={}".format(int(self.outside), int(self.locked), self.left))
+        code = base64.b64decode(rest, validate=True).decode("utf-8")
+        authed, self.auths = self.auths != len(dev.auths) and dev.grace, len(dev.auths)
+        if not self.who:
+            raise Refused("trust", "this computer has not shown that it is trusted here")
+        if self.new_here or self.ask:
+            raise Refused("trust", "not in the session in which it was paired")
+        if not self.outside:
+            raise Refused("off", "unlocking from a computer is switched off on the device")
+        if not self.locked:
+            raise Refused("open", "the device is not locked")
+        if not authed:
+            raise Refused("sudo", "send AUTH with the password first, each time")
+        if not self.left:
+            raise Refused("later", "five wrong tries: only the device's own buttons unlock it now")
+        self.left -= 1
+        if code != self.code:
+            raise Refused("auth", "wrong code")
+        self.locked, self.left = False, 5
+        self.seen.append(self.who["name"])
+        return dev.frame("OK")
 
     def trust(self, dev, w):
         if w[0] == "pair":
@@ -327,6 +358,7 @@ class Trust(object):
             if state != "wait":
                 self.pair = self.new = None
             if state == "yes":
+                self.new_here = True
                 return dev.frame("OK state=yes id={} secret={}".format(new["id"].hex(), new["secret"].hex()))
             return dev.frame("OK state=" + state)
         if w[0] == "hello":

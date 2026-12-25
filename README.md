@@ -471,6 +471,7 @@ Ctrl+C.
 | `wget` | `rpc wget https://example.com/data.csv` has the device download it itself, over its own network or, on a board without one, this computer's (the bridge). |
 | `backup` | `rpc backup device.zip` copies `/home`, `/etc`, `/usb` and everything else a person put on the device into a zip (or a folder). `/os`, `/tmp` and `/sd` are left out, and the summary says so. `--with-packages` adds the installed packages. `--with-system` adds the settings and saved Wi-Fi networks, the accounts, the device key and the SSH host key, read with sudo. Keep a backup like that as safe as the device. |
 | `restore` | `rpc restore device.zip` puts it back and reinstalls any packages it holds. `--dry-run` says what it would do. System files are put back only after a question that names each one (`--yes` answers it, `--skip-system` leaves them), and then the device restarts without saving, since a plain `reboot` would write its settings back over them. |
+| `unlock` | Opens the lock of a Phylax D2 that trusts this computer and allows it ([below](#a-computer-the-device-trusts)). |
 | `trust` | `rpc trust pair` asks a Phylax D2 to trust this computer; `rpc trust` says how it stands, `rpc trust forget` drops it here ([below](#a-computer-the-device-trusts)). |
 | `reboot` | `rpc reboot --wait` restarts the device and waits for the port to return. |
 | `log` | `rpc log` prints the device's log (`logdump`). |
@@ -538,6 +539,11 @@ time, the cable, the device's lock or radio switch, or Back held on the device.
 
 The device does all the checking, so Studio cannot skip any of it. **No firmware has a radio driver yet: nothing is sent.** The computer's half of the secret
 is kept in `trusted.json` beside the remembered boards, readable by its user only (the browser tool: in the browser's storage); whoever has a copy counts as this computer.
+
+`rpc unlock` opens the device's lock from such a computer, if *Unlock from a computer* was switched on there (it is off
+at first). It asks for the account's password, then for the device's code, at a terminal only; neither is kept. Five wrong tries,
+counted together with keyboards, and only the device's own buttons unlock it. The device shows which computer did it. It does not
+work in the session in which the computer was paired, nor over Bluetooth.
 
 ## Custom images
 

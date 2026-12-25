@@ -18,7 +18,7 @@ import re
 import time
 
 from .boards import store_path
-from .errors import NotSupported, RpcError
+from .errors import LinkError, NotSupported, RpcError
 
 WHY = {"no": "the device said no", "late": "nobody answered on the device in time",
        "full": "the device trusts 8 computers already; remove one there"}
@@ -110,6 +110,34 @@ def radio(dev, what=""):
     """RADIO, and its answer: radio, left, sends."""
     _need(dev)
     return _ask(dev, ("RADIO " + what).strip())
+
+
+def unlock(dev, code):
+    """Open the screen lock of a Phylax D2. In the device's order: this computer proves itself,
+    then the account's password, then the code. `code` is called for it, last; it is said once
+    and kept nowhere. The device decides, and counts the wrong ones."""
+    _need(dev)
+    try:
+        s = _ask(dev, "UNLOCK")
+    except LinkError as e:
+        if e.code in ("badreq", "unsupported"):
+            raise NotSupported("this device's firmware cannot be unlocked from a computer") from None
+        raise
+    if s.get("locked") != "1":
+        return False
+    if s.get("on") != "1":
+        raise RpcError("Unlocking from a computer is switched off on the device.")
+    if s.get("left") == "0":
+        raise RpcError("Five wrong tries: only the device's own buttons unlock it now.")
+    if sign_in(dev) is None:
+        raise RpcError("This computer is not paired with that device: rpc trust pair")
+    if not dev.authenticate():
+        raise NotSupported("this device asks for no password, so it cannot be unlocked from here")
+    c = code(int(s.get("left", "0")))
+    if not c:
+        raise RpcError("No code, so nothing was tried.")
+    _ask(dev, "UNLOCK " + base64.b64encode(c.encode("utf-8")).decode("ascii"))
+    return True
 
 
 def forget(dev):

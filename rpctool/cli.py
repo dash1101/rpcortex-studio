@@ -1052,6 +1052,17 @@ def cmd_trust(ctx, a):
     return 0
 
 
+def cmd_unlock(ctx, a):
+    # Never on the command line or in the environment: a shell keeps the one, other programs see the other.
+    def code(left):
+        if not sys.stdin.isatty():
+            raise RpcError("The code is only asked for at a terminal.")
+        return getpass.getpass("The device's code ({} {} left): ".format(left, "try" if left == 1 else "tries"))
+    out("Unlocked. The device shows that this computer did it."
+        if _trust.unlock(ctx.device(), code) else "The device is not locked.")
+    return 0
+
+
 def cmd_reboot(ctx, a):
     dev = ctx.device()
     path = dev.t.name
@@ -1775,6 +1786,8 @@ def build_parser():
     p = add("trust", cmd_trust, "be a computer a Phylax D2 trusts: pair, look, or forget it")
     p.add_argument("what", nargs="?", choices=("status", "pair", "forget"), default="status")
     p.add_argument("--name", help="what the device calls this computer")
+
+    add("unlock", cmd_unlock, "open the lock of a Phylax D2 that trusts this computer")
 
     p = add("reboot", cmd_reboot, "restart the device")
     p.add_argument("--wait", type=float, nargs="?", const=60.0, default=None,

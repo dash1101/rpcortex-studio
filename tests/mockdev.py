@@ -1342,7 +1342,7 @@ class MockDevice(object):
                     self.l_bridge(rest)
                 elif verb == "RESTORE" and self.proto >= 5:
                     self.l_restore(rest)
-                elif verb in ("TRUST", "RADIO") and self.proto >= 5:
+                elif verb in ("TRUST", "RADIO", "UNLOCK") and self.proto >= 5:
                     self.l_trust(verb, rest)
                 elif verb == "D" and self.put_window:
                     pass                  # a line sent ahead before a PUT failed
