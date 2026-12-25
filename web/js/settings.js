@@ -1,12 +1,12 @@
 // Studio's settings: the theme, the account to log in as, reconnecting to the last
-// board at start, and animations.
+// board at start, animations, and telling Dot on the desktop about devices (dot.js).
 //
 // In the desktop app they are kept in the file Studio shares with its terminal
 // program and with Orbit (rpc-tui/config.json in the system's settings folder;
 // desktop/src-tauri/src/config.rs), so a change made in Orbit's settings for RPCortex
 // Studio reaches a running app: the page asks for them every few seconds and applies
 // them when the file has changed. In a browser they are kept in this browser's own
-// storage. Either way the page sees the same four values.
+// storage. Either way the page sees the same values.
 //
 // No password is ever kept: `account` is a name.
 
@@ -15,7 +15,7 @@ import { BUILTIN, customFrom, checkCustomThemes } from "./themes.js";
 export const THEMES = BUILTIN;
 export const THEME_NAMES = { tui: "dusk", phosphor: "phosphor", amber: "amber", ember: "ember", frost: "frost",
   lilac: "lilac", mono: "mono", ocean: "ocean", paper: "paper" };
-export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true, custom_theme: null, custom_themes: Object.freeze({}) });
+export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true, tell_dot: true, custom_theme: null, custom_themes: Object.freeze({}) });
 
 const LOCAL_KEY = "rpc-studio-settings";
 const OLD_THEME_KEY = "rpc-web-theme";       // the theme switch before Settings
@@ -35,6 +35,7 @@ export function normalize(raw) {
     account: validAccount(r.account) ? r.account : "",
     reconnect: typeof r.reconnect === "boolean" ? r.reconnect : true,
     motion: typeof r.motion === "boolean" ? r.motion : true,
+    tell_dot: typeof r.tell_dot === "boolean" ? r.tell_dot : true,
     // A custom theme chosen has to be there; custom themes are described in themes.js.
     custom_theme: typeof r.custom_theme === "string" && Object.prototype.hasOwnProperty.call(custom, r.custom_theme) ? r.custom_theme : null,
     custom_themes: custom,
@@ -46,7 +47,7 @@ export function checkPatch(patch) {
   for (const [k, v] of Object.entries(patch)) {
     const ok = k === "theme" ? (v === null || THEMES.includes(v))
       : k === "account" ? validAccount(v)
-      : (k === "reconnect" || k === "motion") ? typeof v === "boolean"
+      : (k === "reconnect" || k === "motion" || k === "tell_dot") ? typeof v === "boolean"
       : k === "custom_theme" ? (v === null || typeof v === "string")
       : k === "custom_themes" ? !!safe(() => checkCustomThemes(v), false)
       : false;

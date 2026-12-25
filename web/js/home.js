@@ -141,7 +141,9 @@ export function homePane(ctx) {
     try {
       const [f, a] = [await link.exec("fetch"), await link.exec("apps")];
       renderDevice(link.hello, parseFetch(f.text));
-      renderApps(parseApps(a.text));
+      const apps = parseApps(a.text);
+      renderApps(apps);
+      if (ctx.sawPackages) ctx.sawPackages(apps);
     } catch (e) {
       ctx.showError("home", e);
     }

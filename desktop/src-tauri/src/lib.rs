@@ -2,7 +2,8 @@
 //! computer's serial ports behind the same interface Web Serial gives a browser,
 //! boards paired for Wi-Fi reached over SSH (ssh.rs) and found on the network
 //! (scan.rs), OS images built from an RPCortex checkout chosen in a folder picker
-//! (imagebuild.rs), and its settings in the file it shares with the terminal program and
+//! (imagebuild.rs), a word to Dot, the cat on the desktop, when a device comes or goes
+//! (dot.rs), and its settings in the file it shares with the terminal program and
 //! Orbit (config.rs).
 //!
 //! The page is local files only. It can call the commands below and nothing else
@@ -14,6 +15,7 @@
 pub mod access;
 pub mod bootsel;
 pub mod config;
+pub mod dot;
 pub mod imagebuild;
 pub mod scan;
 pub mod serial;
@@ -94,6 +96,7 @@ pub fn page_loaded(webview: &tauri::Webview<tauri::Wry>, p: &tauri::webview::Pag
         tauri::webview::PageLoadEvent::Started => {
             timing::mark("page load started");
             webview.state::<serial::Ports>().close_all();
+            webview.state::<dot::Dot>().nothing();
             let app = webview.app_handle().clone();
             tauri::async_runtime::spawn(async move { app.state::<ssh::Wifi>().close_all().await });
         }
@@ -119,20 +122,22 @@ pub fn builder_with(wifi: ssh::Wifi) -> tauri::Builder<tauri::Wry> {
 
 /// The same, with the settings file `settings` names (the checks use one of their own).
 pub fn builder_at(wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder<tauri::Wry> {
-    assemble(tauri::Builder::default(), wifi, settings)
+    assemble(tauri::Builder::default(), wifi, settings, dot::Dot::for_checks())
 }
 
 /// The commands, plugins and state on `b`. The checks use it through builder_at; the
 /// program itself, through run(), starts from a builder that already has the
 /// single-instance plugin, which has to be the first one registered. The checks do not
 /// have it: one run while the app is open would otherwise hand itself to that app and exit.
-fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Settings) -> tauri::Builder<tauri::Wry> {
+fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Settings, dot: dot::Dot) -> tauri::Builder<tauri::Wry> {
     name_the_program();
     b.plugin(tauri_plugin_dialog::init())
         .manage(serial::Ports::default())
         .manage(wifi)
         .manage(settings)
         .manage(imagebuild::Builds::default())
+        .manage(dot)
+        .on_window_event(dot::window_event)
         .on_page_load(page_loaded)
         .invoke_handler(tauri::generate_handler![
             serial::serial_list,
@@ -162,6 +167,8 @@ fn assemble(b: tauri::Builder<tauri::Wry>, wifi: ssh::Wifi, settings: config::Se
             imagebuild::image_build_start,
             imagebuild::image_build_poll,
             imagebuild::image_build_image,
+            dot::dot_device,
+            dot::dot_here,
         ])
 }
 
@@ -185,6 +192,7 @@ pub fn run() {
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(launched_again)),
         ssh::Wifi::default(),
         config::Settings::default(),
+        dot::Dot::default(),
     )
         .setup(|app| {
             timing::mark("setup: window created");

@@ -30,6 +30,8 @@ fn main() {
             "image_build_start",
             "image_build_poll",
             "image_build_image",
+            "dot_device",
+            "dot_here",
         ]),
     ))
     .expect("tauri build step");
