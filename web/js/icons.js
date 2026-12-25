@@ -8,6 +8,8 @@
 // squares. None comes from a third-party icon set, so none carries a licence of its own: they
 // are under this repository's.
 
+import { D1, D2 } from "./icons-devices.js";
+
 export const ICONS = {
   home: "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5",
   connect: "M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4",
@@ -21,6 +23,10 @@ export const ICONS = {
   settings: "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1",
 };
 
+// The looks named after a device use that device's own icons (icons-devices.js).
+const SETS = { d1: { size: 31, paths: D1 }, d2: { size: 24, paths: D2 } };
+let set = { size: 24, paths: ICONS };
+
 const NS = "http://www.w3.org/2000/svg";
 
 /** The path data of `name`; throws for one that is not in the set, so a typo is not a blank square. */
@@ -32,20 +38,31 @@ export function iconPath(name) {
 /** A new <svg> for `name`, for a script to place. */
 export function iconSvg(name) {
   const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS(NS, "path");
-  p.setAttribute("d", iconPath(name));
-  svg.append(p);
+  svg.dataset.icon = name;
+  draw(svg);
   return svg;
 }
 
 /** Fill every `<svg data-icon="name">` under `root` with its path. */
 export function drawIcons(root = document) {
   for (const svg of root.querySelectorAll("svg[data-icon]")) {
-    if (svg.firstChild) continue;
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", iconPath(svg.dataset.icon));
-    svg.append(p);
+    if (!svg.firstChild) draw(svg);
   }
+}
+
+function draw(svg) {
+  iconPath(svg.dataset.icon);                    // throws for one that no set has
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", set.paths[svg.dataset.icon]);
+  svg.setAttribute("viewBox", `0 0 ${set.size} ${set.size}`);
+  svg.replaceChildren(p);
+}
+
+/** Draw every icon on the page the way `look` has them, from now on. */
+export function useIcons(look, root = document) {
+  const next = SETS[look] || { size: 24, paths: ICONS };
+  if (next.paths === set.paths) return;
+  set = next;
+  for (const svg of root.querySelectorAll("svg[data-icon]")) draw(svg);
 }

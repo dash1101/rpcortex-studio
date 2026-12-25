@@ -11,11 +11,14 @@
 // No password is ever kept: `account` is a name.
 
 import { BUILTIN, customFrom, checkCustomThemes } from "./themes.js";
+import { LOOKS, D2_COLORS } from "./looks.js";
+
+const oneOf = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 
 export const THEMES = BUILTIN;
 export const THEME_NAMES = { tui: "dusk", phosphor: "phosphor", amber: "amber", ember: "ember", frost: "frost",
   lilac: "lilac", mono: "mono", ocean: "ocean", paper: "paper" };
-export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true, custom_theme: null, custom_themes: Object.freeze({}) });
+export const DEFAULTS = Object.freeze({ theme: null, account: "", reconnect: true, motion: true, custom_theme: null, custom_themes: Object.freeze({}), look: null, scheme: null, d2_color: "red" });
 
 const LOCAL_KEY = "rpc-studio-settings";
 const OLD_THEME_KEY = "rpc-web-theme";       // the theme switch before Settings
@@ -38,6 +41,9 @@ export function normalize(raw) {
     // A custom theme chosen has to be there; custom themes are described in themes.js.
     custom_theme: typeof r.custom_theme === "string" && Object.prototype.hasOwnProperty.call(custom, r.custom_theme) ? r.custom_theme : null,
     custom_themes: custom,
+    look: oneOf(LOOKS, r.look) ? r.look : null,
+    scheme: r.scheme === "dark" || r.scheme === "light" ? r.scheme : null,
+    d2_color: D2_COLORS.includes(r.d2_color) ? r.d2_color : "red",
   };
 }
 
@@ -48,6 +54,9 @@ export function checkPatch(patch) {
       : k === "account" ? validAccount(v)
       : (k === "reconnect" || k === "motion") ? typeof v === "boolean"
       : k === "custom_theme" ? (v === null || typeof v === "string")
+      : k === "look" ? oneOf(LOOKS, v)
+      : k === "scheme" ? (v === null || v === "dark" || v === "light")
+      : k === "d2_color" ? D2_COLORS.includes(v)
       : k === "custom_themes" ? !!safe(() => checkCustomThemes(v), false)
       : false;
     if (!ok) throw new Error(`${k}: that is not a value it can have`);

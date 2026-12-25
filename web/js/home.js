@@ -73,7 +73,7 @@ export function homePane(ctx) {
     const grid = $("#home-tools");
     grid.replaceChildren();
     for (const t of TOOLS) {
-      grid.append(el("button", { type: "button", onclick: () => ctx.showPane(t.pane) },
+      grid.append(el("button", { type: "button", "data-tool": t.pane, onclick: () => ctx.showPane(t.pane) },
         iconSvg(t.icon), el("span", { class: "launch-title" }, t.title), el("span", { class: "launch-note" }, t.note)));
     }
   }

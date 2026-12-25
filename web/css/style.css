@@ -591,3 +591,39 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 .bk-list .refused .bk-what, .bk-list .refused .bk-path { color: var(--muted); }
 .bk-path { overflow-wrap: anywhere; }
 .bk-code { font-size: 32px; letter-spacing: .12em; margin: 6px 0 4px; }
+
+/* ---------------------------------------------------------------- the TUI look's own writing
+   The page is written once, with capitals; this look alone sets its titles small and draws the
+   brackets and the prompt sign. The other looks are in css/looks.css. */
+html:not(.lk) .lc, html:not(.lk) #top .brand { text-transform: lowercase; }
+html:not(.lk) #msg::before { content: "> "; }
+.tuic { font-style: normal; }
+.lk .tuic { display: none; }
+
+/* Settings: the looks to choose from, each drawn small in itself */
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+#main .looks .look { display: grid; gap: 8px; padding: 8px 8px 7px; text-align: center; white-space: normal; border: 1px solid var(--line); }
+#main .looks .look[aria-checked="true"], #main .looks .look[aria-checked="true"]:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: none; color: var(--text); }
+#main .looks .look:active { background: none; color: var(--text); }
+.look-more { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 14px 0 0; }
+.look-more .hint { margin: 0; }
+.look-more .hint:empty, .seg[hidden] { display: none; }
+.seg { display: inline-flex; }
+#main .seg button { margin-left: -1px; }
+#main .seg button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); text-shadow: none; }
+.swatches { display: flex; gap: 8px; }
+#main .swatches button { width: 28px; height: 28px; padding: 0; border-radius: 9px; border: 0; background: linear-gradient(145deg, var(--hue-accent-a), var(--hue-accent-b)); }
+#main .swatches button[aria-checked="true"] { outline: 2px solid var(--hue-accent-a); outline-offset: 3px; }
+#tui-themes { margin-top: 14px; }
+.mini { display: grid; grid-template-columns: 20px 1fr; height: 92px; overflow: hidden; background: var(--bg); color: var(--text); border: 1px solid var(--line-hi); text-align: left; text-shadow: none; font: 11px/1 var(--mini-font, var(--font)); }
+.mini i, .mini span { display: block; }
+.m-rail { padding: 6px 4px; border-right: 1px solid var(--line); }
+.m-rail i { height: 11px; margin-bottom: 5px; background: var(--raise); border: 1px solid var(--line); border-radius: var(--mini-r, 0); }
+.m-rail i.on { background: var(--accent); border-color: var(--accent); }
+.m-page { padding: 7px 8px; }
+.m-page b { color: var(--mini-title, var(--accent)); }
+.m-card { margin: 6px 0; padding: 7px 7px; border: 1px solid var(--line); background: var(--mini-card, none); border-radius: var(--mini-r, 0); }
+.m-card i { height: 4px; background: var(--text); width: 70%; opacity: .85; }
+.m-card i.b { width: 45%; margin-top: 5px; background: var(--muted); }
+.m-btn { width: 34px; height: 12px; background: var(--accent); border-radius: var(--mini-r, 0); }
+[data-look="tui"].mini .m-btn { background: none; border: 1px solid var(--accent); }

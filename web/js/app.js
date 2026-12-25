@@ -17,7 +17,8 @@ import { THEMES, THEME_NAMES, settingsStore, watchSettings, pickTheme, validAcco
 import { SYSTEM_DIRS, isSystem as isSystemPath, EDIT_MAX, resolvePath, checkName, menuFor, openAction, sortEntries, openPath, writeText, newFile, newFolder as makeFolder, renameEntry as moveEntry, uploadInto } from "./files.js";
 import { ROLES, validThemeName, validColour, contrast, duplicateTheme, activeCustom, cssVars, CUSTOM_MAX } from "./themes.js";
 import { toastLeave, STAY } from "./motion.js";
-import { drawIcons } from "./icons.js";
+import { drawIcons, useIcons } from "./icons.js";
+import { LOOKS, SCHEMES, D2_COLORS, chosenLook, drawLook, lookCard } from "./looks.js";
 import { importSecret, hexToBytes } from "./blechan.js";
 import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
@@ -92,12 +93,12 @@ function human(n) {
 function say(text, kind = "") {
   const m = $("#msg");
   if (!m) return;
-  m.textContent = "> " + text;
+  m.textContent = text;
   m.className = kind;
   void m.offsetWidth;            // start the flash again
   m.classList.add("fresh");
   clearTimeout(say.t);
-  if (kind !== "err") say.t = setTimeout(() => { m.textContent = "> ready"; m.className = ""; }, STAY.ready);
+  if (kind !== "err") say.t = setTimeout(() => { m.textContent = "ready"; m.className = ""; }, STAY.ready);
 }
 
 function toast(text, bad = false) {
@@ -674,11 +675,14 @@ function applyLook() {
   const saved = S.kept ? S.kept.settings.theme : null;
   const t = pickTheme({ saved, launch: S.launchTheme, systemDark: systemDark() });
   drawTheme(t, S.kept ? activeCustom(S.kept.settings, S.launchTheme) : null);
+  const l = drawLook(S.kept ? S.kept.settings : {}, { launch: S.launchTheme, systemDark: systemDark(), tuiTheme: t });
+  useIcons(l.look);
   document.documentElement.dataset.motion = S.kept && S.kept.settings.motion === false ? "off" : "on";
   const chosen = themeChoice();
   const b = $("#btn-theme");
-  b.textContent = "theme · " + choiceLabel(chosen);
-  b.setAttribute("aria-label", chosen !== "auto" ? `Theme: ${choiceLabel(chosen)}. The next one.` : "Theme: follow the system. The next one.");
+  const kind = variantLabel(l.look, chosen);
+  b.textContent = LOOKS[l.look].name + (kind ? " · " + kind : "");
+  b.setAttribute("aria-label", `Look: ${LOOKS[l.look].name}${kind ? ", " + (kind === "auto" ? "follows the system" : kind) : ""}. The next variant.`);
   if (S.term && S.term.retheme) S.term.retheme();
   if (S.pane === "settings") renderSettings();
 }
@@ -708,9 +712,17 @@ function chooseTheme(v) {
 
 const choices = () => ["auto", ...THEMES, ...Object.keys((S.kept && S.kept.settings.custom_themes) || {}).map((n) => "c:" + n)];
 
+// What the t key and the tag at the top step through: the variants of the look in use.
+const variantLabel = (look, theme) => (look === "tui" ? choiceLabel(theme) : look === "d1" ? "" : look === "d2" && S.kept ? S.kept.settings.d2_color : S.kept ? S.kept.settings.scheme || "auto" : "auto");
+
 function nextTheme() {
-  const all = choices();
-  return chooseTheme(all[(all.indexOf(themeChoice()) + 1) % all.length]);
+  const look = chosenLook(S.kept.settings, S.launchTheme), s = S.kept.settings;
+  const after = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+  if (look === "tui") return chooseTheme(after(choices(), themeChoice()));
+  if (look === "d2") { const c = after(D2_COLORS, s.d2_color); return saveSettings({ d2_color: c }, "D2 · " + c); }
+  if (!LOOKS[look].schemes) { say("this look has one color only", ""); return Promise.resolve(); }
+  const v = after(Object.keys(SCHEMES), s.scheme || "auto");
+  return saveSettings({ scheme: v === "auto" ? null : v }, `${LOOKS[look].name} · ${v}`);
 }
 
 // Settings changed elsewhere (Orbit, the terminal program): take them as they are.
@@ -872,10 +884,25 @@ function renderThemePicker() {
     : "";
 }
 
+// The five looks as cards, and under them what the chosen one can change.
+function renderLooks() {
+  const s = S.kept.settings, now = chosenLook(s, S.launchTheme);
+  const radio = (on, attrs, ...kids) => el("button", { type: "button", role: "radio", "aria-checked": String(on), tabindex: on ? "0" : "-1", ...attrs }, ...kids);
+  const fill = (box, kids) => { const had = box.contains(document.activeElement); box.replaceChildren(...kids); if (had) box.querySelector("[aria-checked=true]").focus(); };
+  fill($("#looks"), Object.entries(LOOKS).map(([k, l]) => radio(k === now, { class: "look", onclick: () => saveSettings({ look: k }, "look · " + l.name) }, ...lookCard(el, k, s, systemDark()))));
+  $("#look-scheme").hidden = !LOOKS[now].schemes;
+  fill($("#look-scheme"), Object.entries(SCHEMES).map(([k, n]) => radio(k === (s.scheme || "auto"), { onclick: () => saveSettings({ scheme: k === "auto" ? null : k }, n) }, n)));
+  $("#look-d2").hidden = now !== "d2";
+  fill($("#look-d2"), D2_COLORS.map((c) => radio(c === s.d2_color, { "data-look": "d2", "data-d2": c, "data-scheme": "dark", title: c, "aria-label": c, onclick: () => saveSettings({ d2_color: c }, "the D2's color · " + c) })));
+  $("#look-note").textContent = LOOKS[now].note;
+  $("#tui-themes").hidden = now !== "tui";
+}
+
 // Settings: the theme, the account, reconnecting, animations, and where it all is.
 function renderSettings() {
   if (!S.kept) return;
   const k = S.kept.settings;
+  renderLooks();
   renderThemePicker();
   const acc = $("#set-account");
   if (document.activeElement !== acc) acc.value = k.account;
@@ -1836,6 +1863,15 @@ async function start() {
   };
   acc.addEventListener("change", saveAccount);
   acc.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveAccount(); } });
+  // The arrow keys move between choices, as in any group of radio buttons.
+  for (const g of ["#looks", "#look-scheme", "#look-d2"]) $(g).addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...$(g).children];
+    const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
+    next.focus(); next.click();
+  });
   $("#set-reconnect").addEventListener("click", () => { const v = !S.kept.settings.reconnect; saveSettings({ reconnect: v }, "reconnect to the last board · " + (v ? "on" : "off")); });
   $("#set-motion").addEventListener("click", () => { const v = !S.kept.settings.motion; saveSettings({ motion: v }, "animations · " + (v ? "on" : "off")); });
   $("#set-keys").addEventListener("click", showKeys);
