@@ -87,7 +87,7 @@ CH343 driver on an older Windows, for an ESP32-S3 board's second port).
 What the page is allowed is kept small. It can call the serial commands (list ports,
 open one, write, set DTR and RTS, close), the Wi-Fi ones (this computer's public
 key, the paired boards, find boards on the network, open one of them, write, close),
-read and change its settings, and save a file through the system's Save dialog. A
+read and change its settings, say which kind of device is connected (for Dot, below), and save a file through the system's Save dialog. A
 port can be opened only by a path the system lists as a serial port, and an SSH
 connection only once the board has shown the host key pinned for it: a paired
 board's, or, to pair one found on the network, the key the person was shown and
@@ -100,7 +100,7 @@ folder (`ssh_key`, readable by the account only, and `wifi-boards.json`); the
 private key never goes to the page.
 
 Its settings (the look, the theme and custom themes, the account to log in as, reconnecting to the last board
-at start, and animations) are on the Settings tile, and live in the file the terminal
+at start, animations, and telling Dot about devices) are on the Settings tile, and live in the file the terminal
 program uses too, `rpc-tui/config.json` in the system's settings folder
 (`~/.config` on Linux, `~/Library/Application Support` on a Mac, `%APPDATA%` on
 Windows). Orbit's settings for RPCortex Studio change the same file, and a running
@@ -110,7 +110,20 @@ than TUI is.
 There is one window: starting the app while it is already open (from the apps menu or
 from Orbit) brings the open window forward, restored if it was minimized, and a `--theme` given
 the second time changes the theme of the open one.
-In a browser the settings stay in that browser. On Linux the window takes the app's
+In a browser the settings stay in that browser.
+
+**Tell Dot about my devices** (`tell_dot`, on unless switched off) is for Dot, a cat that lives on
+the desktop as a program of his own: when a device connects or goes, the app says so to him, and
+he can light up and hop onto its window. He hears the kind of device (`d2`, `d1`, `rpcortex` or
+`other`), that it is there or gone, and the window's place and size where the system gives them
+(X11, Windows and macOS; not Wayland). Nothing else: no names, serial numbers, addresses, accounts
+or files. It goes over a socket or named pipe of the same account on this computer, after checking
+that the other end runs as that account, and never over a network. Without him nothing is tried
+unless a device is connected, and nothing waits for him
+(`desktop/src-tauri/src/dot.rs`, `web/js/dot.js`). A D1 is recognised once Home has read
+the board's packages, since the board itself is a Pico 2 W.
+
+On Linux the window takes the app's
 id, `app.novalabs.rpcstudio`, as its Wayland app id and X11 class, which is what
 the desktop matches to the apps-menu entry and its icon.
 

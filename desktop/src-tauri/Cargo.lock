@@ -3644,8 +3644,10 @@ dependencies = [
 name = "rpc-studio"
 version = "1.8.0"
 dependencies = [
+ "gdk",
  "glib",
  "if-addrs",
+ "libc",
  "rand",
  "russh",
  "serde",
@@ -3656,6 +3658,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

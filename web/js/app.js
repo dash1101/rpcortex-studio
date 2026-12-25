@@ -24,6 +24,7 @@ import { createTerminal } from "./terminal.js";
 import { firmwarePane } from "./updates.js";
 import { chooserFilters, usbName } from "./install.js";
 import { homePane } from "./home.js";
+import { dotLink } from "./dot.js";
 import { imagePane } from "./imagepane.js";
 import { companionPane } from "./companionpane.js";
 
@@ -67,6 +68,9 @@ const S = {
   watch: null,
   found: [],          // boards the last network scan found
 };
+
+// Dot, on the desktop (dot.js). Not for the made-up device.
+const dot = dotLink(tauriPresent() && !DEMO ? window.__TAURI__.core.invoke : null);
 
 const REMOTE_NAME = { ble: "Bluetooth", wifi: "Wi-Fi" };
 
@@ -186,6 +190,7 @@ const MODE_TEXT = {
 function setMode(m) {
   if (m !== S.mode && m !== "switching") say(m === "off" ? "not connected" : MODE_TEXT[m].toLowerCase(), m === "legacy" ? "err" : m === "off" ? "" : "ok");
   S.mode = m;
+  dot.connection({ line: S.line, hello: S.link && S.link.hello });
   document.body.dataset.mode = m;
   $("#conn-mode").textContent = MODE_TEXT[m];
   const on = m !== "off";
@@ -598,7 +603,7 @@ async function showPane(name) {
   clearError(name);
   try {
     if (name === "home") { await S.home.show(); return; }
-    if (name === "settings") { renderSettings(); return; }
+    if (name === "settings") { renderSettings(); lookForDot(); return; }
     // These two show the release and the index with no device at all.
     if (name === "firmware" && !S.line) { await S.fw.show(); return; }
     if (name === "packages" && !S.line) { await S.pk.show(); return; }
@@ -679,6 +684,7 @@ function applyLook() {
   if (l.look === "tui") drawTheme(t, S.kept ? activeCustom(S.kept.settings, S.launchTheme) : null);
   else drawTheme("tui", null);
   useIcons(l.look);
+  dot.settings();
   document.documentElement.dataset.motion = S.kept && S.kept.settings.motion === false ? "off" : "on";
   const chosen = themeChoice();
   const b = $("#btn-theme");
@@ -902,6 +908,14 @@ function renderLooks() {
   $("#tui-themes").hidden = now !== "tui";
 }
 
+// Only the desktop app can tell Dot anything, so only it has the setting. The one line
+// about him not being there is looked up when Settings opens.
+async function lookForDot() {
+  const here = await dot.here();
+  $("#dot-box").hidden = here === null;
+  $("#dot-none").hidden = here !== false;
+}
+
 // Settings: the theme, the account, reconnecting, animations, and where it all is.
 function renderSettings() {
   if (!S.kept) return;
@@ -912,6 +926,7 @@ function renderSettings() {
   if (document.activeElement !== acc) acc.value = k.account;
   setSwitch($("#set-reconnect"), k.reconnect);
   setSwitch($("#set-motion"), k.motion);
+  setSwitch($("#set-dot"), k.tell_dot);
   const dl = $("#set-where");
   dl.textContent = "";
   const row = (a, b) => dl.append(el("dt", {}, a), el("dd", {}, b));
@@ -1878,6 +1893,7 @@ async function start() {
   });
   $("#set-reconnect").addEventListener("click", () => { const v = !S.kept.settings.reconnect; saveSettings({ reconnect: v }, "reconnect to the last board · " + (v ? "on" : "off")); });
   $("#set-motion").addEventListener("click", () => { const v = !S.kept.settings.motion; saveSettings({ motion: v }, "animations · " + (v ? "on" : "off")); });
+  $("#set-dot").addEventListener("click", () => { const v = !S.kept.settings.tell_dot; saveSettings({ tell_dot: v }, "tell Dot about my devices · " + (v ? "on" : "off")); });
   $("#set-keys").addEventListener("click", showKeys);
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || typingInto(e.target)) return;
@@ -1919,7 +1935,7 @@ async function start() {
   }));
   S.comp = companionPane(Object.assign({}, ctx, { saveFileWait }));
   S.home = homePane(Object.assign({}, ctx, {
-    showPane, runInTerminal, changeAccount,
+    showPane, runInTerminal, changeAccount, sawPackages: dot.packages,
     toastError: (e) => toast(explain(e), true),
   }));
 

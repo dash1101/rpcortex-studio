@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The one window's commands: serial ports, boards paired for Wi-Fi or found on the network, the settings, saving a file, finding and writing to a Pico in BOOTSEL, setting up serial access on Linux, and building an OS image from the checkout chosen in the app's own folder picker. Nothing else.",
+  "description": "The one window's commands: serial ports, boards paired for Wi-Fi or found on the network, the settings, saving a file, finding and writing to a Pico in BOOTSEL, setting up serial access on Linux, building an OS image from the checkout chosen in the app's own folder picker, and telling Dot on the desktop that a device came or went. Nothing else.",
   "windows": ["main"],
   "permissions": [
     "allow-serial-list",
@@ -30,6 +30,8 @@
     "allow-image-build-pick-source",
     "allow-image-build-start",
     "allow-image-build-poll",
-    "allow-image-build-image"
+    "allow-image-build-image",
+    "allow-dot-device",
+    "allow-dot-here"
   ]
 }

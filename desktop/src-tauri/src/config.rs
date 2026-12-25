@@ -11,6 +11,7 @@
 //!   without asking. A name only: no password is ever kept here.
 //! - `reconnect`: reconnect at start to the board used last (default on).
 //! - `motion`: animations (default on; the system's reduce-motion setting still wins).
+//! - `tell_dot`: tell Dot, the cat on the desktop, when a device comes or goes (dot.rs; default on).
 //! - `custom_themes` and `custom_theme`: themes made here with "Duplicate and edit".
 //!   `custom_themes` maps a name to `{"base": <a built-in theme>, "colors": {<the
 //!   fourteen roles>: "#rrggbb"}}`: the roles are exactly the ones the built-in themes
@@ -38,7 +39,7 @@ use serde_json::{json, Map, Value};
 /// Orbit's built-in themes, the ones every form of Studio draws.
 pub const THEMES: [&str; 9] = ["tui", "phosphor", "amber", "ember", "frost", "lilac", "mono", "ocean", "paper"];
 /// The settings this app reads and writes; anything else in the file is left alone.
-pub const KEYS: [&str; 9] = ["theme", "account", "reconnect", "motion", "custom_theme", "custom_themes", "look", "scheme", "d2_color"];
+pub const KEYS: [&str; 10] = ["theme", "account", "reconnect", "motion", "tell_dot", "custom_theme", "custom_themes", "look", "scheme", "d2_color"];
 /// The looks, light and dark, and the D2 look's colours, as web/js/looks.js has them.
 pub const LOOKS: [&str; 5] = ["rpc", "phylax", "d1", "d2", "tui"];
 pub const SCHEMES: [&str; 2] = ["dark", "light"];
@@ -135,7 +136,7 @@ pub fn merge(mut doc: Map<String, Value>, patch: &Map<String, Value>) -> Result<
             (_, Value::Null) => KEYS.contains(&k.as_str()),
             ("theme", Value::String(t)) => THEMES.contains(&t.as_str()),
             ("account", Value::String(a)) => valid_account(a),
-            ("reconnect" | "motion", Value::Bool(_)) => true,
+            ("reconnect" | "motion" | "tell_dot", Value::Bool(_)) => true,
             ("look", Value::String(l)) => LOOKS.contains(&l.as_str()),
             ("scheme", Value::String(s)) => SCHEMES.contains(&s.as_str()),
             ("d2_color", Value::String(c)) => D2_COLORS.contains(&c.as_str()),
@@ -200,6 +201,7 @@ pub fn view(doc: &Map<String, Value>) -> Value {
         "account": account,
         "reconnect": doc.get("reconnect").and_then(|v| v.as_bool()).unwrap_or(true),
         "motion": doc.get("motion").and_then(|v| v.as_bool()).unwrap_or(true),
+        "tell_dot": doc.get("tell_dot").and_then(|v| v.as_bool()).unwrap_or(true),
         "custom_theme": chosen,
         "custom_themes": custom,
         "look": one_of("look", &LOOKS),
@@ -348,16 +350,16 @@ mod tests {
         doc.insert("theme".into(), json!("amber"));
         doc.insert("something_else".into(), json!({"kept": true}));
         let patch = |v: Value| v.as_object().unwrap().clone();
-        let d = merge(doc.clone(), &patch(json!({"account": "dash", "reconnect": false, "motion": false}))).unwrap();
+        let d = merge(doc.clone(), &patch(json!({"account": "dash", "reconnect": false, "motion": false, "tell_dot": false}))).unwrap();
         assert_eq!(d["something_else"], json!({"kept": true}));
         assert_eq!(d["theme"], json!("amber"));
-        assert_eq!(view(&d), json!({"theme": "amber", "account": "dash", "reconnect": false, "motion": false, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
+        assert_eq!(view(&d), json!({"theme": "amber", "account": "dash", "reconnect": false, "motion": false, "tell_dot": false, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
         // null puts the theme back to following the system
         let d = merge(d, &patch(json!({"theme": null}))).unwrap();
         assert!(!d.contains_key("theme"));
         assert_eq!(view(&d)["theme"], Value::Null);
         for bad in [json!({"theme": "auto"}), json!({"theme": 3}), json!({"account": "a b"}), json!({"account": "a/b"}),
-                    json!({"account": "x".repeat(25)}), json!({"reconnect": "yes"}), json!({"password": "x"}), json!({"other": null}),
+                    json!({"account": "x".repeat(25)}), json!({"reconnect": "yes"}), json!({"tell_dot": 1}), json!({"password": "x"}), json!({"other": null}),
                     json!({"build_source": "/tmp/elsewhere"}), json!({"build_source": null})] {
             assert!(merge(doc.clone(), &patch(bad.clone())).is_err(), "{bad}");
         }
@@ -484,7 +486,7 @@ mod tests {
 
     #[test]
     fn defaults_and_a_bad_file() {
-        assert_eq!(view(&Map::new()), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
+        assert_eq!(view(&Map::new()), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "tell_dot": true, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
         let d = scratch("bad");
         let f = d.join("rpc-tui").join("config.json");
         assert!(load(&f).is_empty());
@@ -493,7 +495,7 @@ mod tests {
         std::fs::write(&f, b"[1, 2]").unwrap();
         assert!(load(&f).is_empty());
         std::fs::write(&f, br#"{"theme": "nope", "account": "../x", "motion": 1}"#).unwrap();
-        assert_eq!(view(&load(&f)), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
+        assert_eq!(view(&load(&f)), json!({"theme": null, "account": "", "reconnect": true, "motion": true, "tell_dot": true, "custom_theme": null, "custom_themes": {}, "look": null, "scheme": null, "d2_color": "red"}));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -15,11 +15,11 @@ function memory(init = {}) {
 test("each value is checked, with its default", () => {
   eq(normalize(null), DEFAULTS);
   eq(normalize({ theme: "amber", account: "dash", reconnect: false, motion: false }), { ...DEFAULTS, theme: "amber", account: "dash", reconnect: false, motion: false });
-  eq(normalize({ theme: "auto", account: "a b", reconnect: "yes", motion: 0 }), DEFAULTS, "nothing odd gets through");
+  eq(normalize({ theme: "auto", account: "a b", reconnect: "yes", motion: 0, tell_dot: "no" }), DEFAULTS, "nothing odd gets through");
   ok(validAccount("") && validAccount("root") && validAccount("guest"));
   ok(!validAccount("a/b") && !validAccount("..") && !validAccount("x".repeat(25)) && !validAccount("a b") && !validAccount(3));
   eq(checkPatch({ theme: null, motion: true }), { theme: null, motion: true });
-  for (const bad of [{ theme: "auto" }, { account: "a b" }, { reconnect: 1 }, { password: "x" }]) {
+  for (const bad of [{ theme: "auto" }, { account: "a b" }, { reconnect: 1 }, { tell_dot: 1 }, { password: "x" }]) {
     let threw = false; try { checkPatch(bad); } catch (e) { threw = true; } ok(threw, JSON.stringify(bad));
   }
   eq(THEMES.length, 9);

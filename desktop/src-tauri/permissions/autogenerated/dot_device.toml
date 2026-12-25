@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dot-device"
+description = "Enables the dot_device command without any pre-configured scope."
+commands.allow = ["dot_device"]
+
+[[permission]]
+identifier = "deny-dot-device"
+description = "Denies the dot_device command without any pre-configured scope."
+commands.deny = ["dot_device"]
