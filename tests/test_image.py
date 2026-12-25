@@ -272,7 +272,7 @@ class PhylaxD2(unittest.TestCase):
 
     def test_its_standard_image(self):
         # Its pins are not the add-on drivers', and Bluetooth input is not in its image yet.
-        shared = [n for n in image.standard("pico2_w") if n not in ("btinput", "peripherals")]
+        shared = [n for n in image.standard("pico2_w") if n != "peripherals"]
         self.assertEqual(image.standard("phylax_d2"), shared + self.OWN)
         p = image.plan(self.snap("phylax_d2"), without=("ui",))
         self.assertEqual((p["errors"], p["taken"], p["variant"]), ([], ["maps", "messages"], "noui"))
@@ -310,18 +310,22 @@ class TheOsTable(unittest.TestCase):
 
     def test_features_match(self):
         F = self.load()
-        self.assertEqual(image.ORDER, [f.name for f in F.FEATURES])
+        # Studio may know a board before the firmware it is tested against does: only that
+        # board, and what no other board has, is left out of the comparison.
+        known = set(F.ALL_BOARDS)
+        self.assertEqual([n for n in image.ORDER if known & set(image.CAN[n])], [f.name for f in F.FEATURES])
         for f in F.FEATURES:
             with self.subTest(feature=f.name):
                 self.assertEqual(image.TAG[f.name], f.tag)
                 self.assertEqual(tuple(image.REQUIRES[f.name]), tuple(f.requires))
-                self.assertEqual(set(image.CAN[f.name]), set(f.boards))
+                self.assertEqual(set(image.CAN[f.name]) & known, set(f.boards))
                 for a in f.aliases:
                     self.assertEqual(image.canonical(a), f.name)
         for b in F.ALL_BOARDS:
             with self.subTest(board=b):
                 self.assertEqual(image.standard(b), F.standard(b))
-        self.assertEqual([(m[0], m[1], tuple(m[2]), set(m[3]), m[4]) for m in image.MODULES],
+        self.assertEqual([(m[0], m[1], tuple(m[2]), set(m[3]) & known, m[4]) for m in image.MODULES
+                          if known & set(m[3])],
                          [(m.name, m.package, tuple(m.requires), set(m.boards), m.system) for m in F.MODULES])
 
     def test_variant_names_and_build_args_match(self):

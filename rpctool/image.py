@@ -49,7 +49,6 @@ FEATURES = (
     ("wifi", "wifi", (), _NET, _NET, ("wi-fi", "network", "net")),
     ("bluetooth", "bt", ("wifi",), _RADIO, _RADIO, ("bt",)),
     ("blelink", "ble", ("bluetooth",), _RADIO, _RADIO, ("btlink", "studiolink")),
-    ("btinput", "bti", ("bluetooth",), _RADIO, ("pico2_w",), ("controllers", "gamepad")),
     ("btclassic", "btc", ("bluetooth",), _RADIO, _W2, ("classic", "br", "bredr")),
     ("btaudio", "bta", ("btclassic",), _RADIO, _W2, ("audio", "a2dp")),
     ("ssh", "ssh", ("wifi",), _NET, _NET, ()),

@@ -414,7 +414,8 @@ class TestCli(Case):
         self.assertEqual(rc, 0, err)
         self.assertIn("Left out", out.decode())
         self.assertIn("not encrypted on the device yet", out.decode())
-        self.assertEqual(os.stat(f).st_mode & 0o077, 0)
+        if os.name == "posix":                       # Windows has no such bits: the account's own folder keeps it
+            self.assertEqual(os.stat(f).st_mode & 0o077, 0)
         d.fs.files["/home/root/notes.txt"] = b"x"
         rc, out, err = run_cli(d, ["restore", "-n", f], env=env)
         self.assertEqual((rc, d.fs.files["/home/root/notes.txt"]), (0, b"x"), err)

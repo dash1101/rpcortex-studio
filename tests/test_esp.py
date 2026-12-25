@@ -197,6 +197,7 @@ class PortComingBack(unittest.TestCase):
             esp.run(["chip-id"], "/dev/x", runner=r, sleep=lambda s: None)
         self.assertEqual(len(r.calls), 1)
 
+    @unittest.skipIf(os.name == "nt", "a COM port is not a file to look for")
     def test_a_real_run_waits_for_the_port(self):
         with tempfile.TemporaryDirectory() as d:
             port = os.path.join(d, "ttyACM9")

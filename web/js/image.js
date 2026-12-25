@@ -33,7 +33,6 @@ export const FEATURES = [
   ["wifi", "wifi", [], NET, NET, ["wi-fi", "network", "net"]],
   ["bluetooth", "bt", ["wifi"], RADIO, RADIO, ["bt"]],
   ["blelink", "ble", ["bluetooth"], RADIO, RADIO, ["btlink", "studiolink"]],
-  ["btinput", "bti", ["bluetooth"], RADIO, ["pico2_w"], ["controllers", "gamepad"]],
   ["btclassic", "btc", ["bluetooth"], RADIO, W2, ["classic", "br", "bredr"]],
   ["btaudio", "bta", ["btclassic"], RADIO, W2, ["audio", "a2dp"]],
   ["ssh", "ssh", ["wifi"], NET, NET, []],

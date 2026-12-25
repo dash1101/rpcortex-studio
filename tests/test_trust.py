@@ -53,7 +53,8 @@ class TestTrust(unittest.TestCase):
             self.pair(False)
         self.pair()
         p = os.path.join(self.tmp, "trusted.json")
-        self.assertEqual(os.stat(p).st_mode & 0o077, 0)
+        if os.name == "posix":                       # Windows has no such bits: the account's own folder keeps it
+            self.assertEqual(os.stat(p).st_mode & 0o077, 0)
         self.assertEqual(self.code(trust.radio, self.c, "ask 15"), "trust")
         self.assertEqual(trust.sign_in(self.c)["name"], "Laptop")
         self.assertEqual(trust.radio(self.c, "ask 15")["radio"], "asked")
