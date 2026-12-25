@@ -106,6 +106,7 @@ async fn quick_changes_are_few_messages_and_the_last_one_counts() {
     let mut lines = vec![];
     while !lines.last().is_some_and(|l: &String| l.contains("window=499,")) {
         lines.push(next(&mut r).await);
+        assert!(!lines.last().unwrap().is_empty(), "the connection ended");
     }
     let most = began.elapsed().as_millis() / PACE.as_millis() + 2;
     assert!(lines.len() as u128 <= most, "{} messages, at most {most}", lines.len());
